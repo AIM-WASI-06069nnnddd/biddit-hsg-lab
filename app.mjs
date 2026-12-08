@@ -5,7 +5,7 @@ import { openCourseEditor, openBudgetEditor } from './editor.mjs';
 const $ = id => document.getElementById(id);
 const storeKey = 'biddit.hsg.rehearsal.v1';
 const num = new Intl.NumberFormat('en-US');
-const baseColors = ['#4d7756','#597f6c','#7d9a67','#6b8963','#476d54','#85a16d','#577758','#799882'];
+const baseColors = ['#00732c','#27944f','#007c32','#4aa76b','#168542','#63ad7d','#278e48','#478c60'];
 const paths = {
   plus: 'M12 5v14M5 12h14', edit: 'm14 5 5 5M4 20l4.8-1 11-11a2 2 0 0 0-5-5l-11 11z',
   book: 'M3 5q5-2 9 1 4-3 9-1v14q-5-2-9 1-4-3-9-1zm9 1v14',
@@ -48,8 +48,8 @@ function save() {
 }
 function announce(message) { $('announcement').textContent=message; }
 const courseTints={
-  venture:['#efe5d8','#765536'],behavioral:['#dce9ef','#375e75'],negotiation:['#e8e1ef','#785183'],
-  strategy:['#e2eacd','#546c36'],analytics:['#f5e5d2','#85562c'],storytelling:['#e8e8f4','#5e567b'],markets:['#dcebe1','#487156'],climate:['#e5ecd2','#586a31']
+  venture:['#dfefe4','#176539'],behavioral:['#eae5fa','#574191'],negotiation:['#efe6f7','#714888'],
+  strategy:['#e2eee3','#386842'],analytics:['#e5e6f7','#514c89'],storytelling:['#f0e9fa','#6a5283'],markets:['#dceee3','#2c6543'],climate:['#e5ecd2','#586a31']
 };
 function promote(id, distance) {
   const from=state.courses.findIndex(c=>c.id===id); if(from<0)return;
@@ -108,11 +108,13 @@ function renderCurve() {
   const ticks=[...new Set([max,Math.round(max/2),0])].map(n=>'<line class="grid" x1="32" x2="437" y1="'+y(n)+'" y2="'+y(n)+'"/><text class="axis" x="17" y="'+(y(n)+4)+'" text-anchor="end">'+n+'</text>').join('');
   const xticks=[0,15,30,45,60].map(i=>'<line class="grid" x1="'+x(i)+'" x2="'+x(i)+'" y1="28" y2="140"/><text class="axis" x="'+x(i)+'" y="162" text-anchor="middle">'+i+'%</text>').join('');
   const anchor=state.margin>38?'end':'start',tx=state.margin>38?cx-10:cx+10;
-  const svg='<svg class="curve-hit" role="img" aria-label="'+counts[state.margin]+' of '+base.length+' baseline courses retained at a '+state.margin+' percent increase" viewBox="0 0 458 171" preserveAspectRatio="none"><defs><linearGradient id="curve-fill" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#b7db76" stop-opacity=".23"/><stop offset="1" stop-color="#a6cf72" stop-opacity=".02"/></linearGradient></defs>'+ticks+xticks+'<path d="'+path+' V 140 H 32 Z" fill="url(#curve-fill)"/><path d="'+path+'" fill="none" stroke="#d1e88d" stroke-width="3" stroke-linejoin="round"/><line x1="'+cx+'" x2="'+cx+'" y1="'+cy+'" y2="140" stroke="#efab77" stroke-width="1" stroke-dasharray="4 5"/><circle cx="'+cx+'" cy="'+cy+'" r="5.5" stroke="#193f32" stroke-width="2" fill="#ffb47e"/><text class="tip-label" x="'+tx+'" y="'+(cy-11)+'" text-anchor="'+anchor+'">'+counts[state.margin]+' '+(counts[state.margin]===1?'course':'courses')+'</text></svg>';
+  const svg='<svg class="curve-hit" role="img" aria-label="'+counts[state.margin]+' of '+base.length+' baseline courses retained at a '+state.margin+' percent increase" viewBox="0 0 458 171" preserveAspectRatio="none"><defs><linearGradient id="curve-fill" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#a58ced" stop-opacity=".23"/><stop offset="1" stop-color="#6E56CF" stop-opacity=".02"/></linearGradient></defs>'+ticks+xticks+'<path d="'+path+' V 140 H 32 Z" fill="url(#curve-fill)"/><path d="'+path+'" fill="none" stroke="#C4B5FD" stroke-width="3" stroke-linejoin="round"/><line x1="'+cx+'" x2="'+cx+'" y1="'+cy+'" y2="140" stroke="#b5a6f0" stroke-width="1" stroke-dasharray="4 5"/><circle cx="'+cx+'" cy="'+cy+'" r="5.5" stroke="#211b34" stroke-width="2" fill="#e5d8ff"/><text class="tip-label" x="'+tx+'" y="'+(cy-11)+'" text-anchor="'+anchor+'">'+counts[state.margin]+' '+(counts[state.margin]===1?'course':'courses')+'</text></svg>';
   $('curve').innerHTML=svg;
 }
 function render(persist=false) {
   const result=solvePlan(state.courses,state);
+  const onlyExamples=state.courses.length && state.courses.every(c=>demoCourses.some(sample=>sample.id===c.id && sample.title===c.title));
+  $('round-kind').textContent=onlyExamples?'Fictional sample courses':'Practice round';
   renderList(result);renderWallet(result);renderCurve();
   $('margin').value=state.margin;$('margin').style.setProperty('--fill',state.margin/60*100+'%');$('margin-value').value='+'+state.margin+'%';
   renderDebrief($('stress-test'),state.courses,{budget:state.budget,margin:state.margin},id=>promote(id));
