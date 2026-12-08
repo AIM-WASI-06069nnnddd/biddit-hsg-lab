@@ -1,6 +1,8 @@
 import { demoCourses, solvePlan } from './engine.mjs';
 import { renderDebrief } from './debrief.mjs';
 import { openCourseEditor, openBudgetEditor } from './editor.mjs';
+import { catalog, catalogById, priceCheck } from './catalog.mjs';
+import { encodePlan, decodePlan, loadFriends, saveFriends, addFriend, friendsTaking } from './friends.mjs';
 
 const $ = id => document.getElementById(id);
 const storeKey = 'biddit.hsg.rehearsal.v1';
@@ -18,7 +20,8 @@ const paths = {
   analytics:'M3 20h18M5 17V9h3v8m3 0V4h3v13m3 0v-6h3v6',
   storytelling:'M3 5q5-2 9 1 4-3 9-1v14q-5-2-9 1-4-3-9-1zm9 1v14',
   markets:'m2 8 10-5 10 5H2zm2 12h16M6 10v7m6-7v7m6-7v7',
-  climate:'M5 19C1 9 9 4 21 3c0 12-5 18-14 15m-4 4L16 8', custom:'M4 5h16v15H4zm0 4h16m-11 3h6m-6 4h4'
+  climate:'M5 19C1 9 9 4 21 3c0 12-5 18-14 15m-4 4L16 8', search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zm9 3-4.3-4.3',
+  link:'M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1m2 4a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1', custom:'M4 5h16v15H4zm0 4h16m-11 3h6m-6 4h4'
 };
 function icon(key) {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(paths[key] || paths.custom)+'"/></svg>';
@@ -83,6 +86,7 @@ function renderList(result) {
     const details=el('span','course-detail');details.append(el('span','course-name',c.title));
     const first=c.meetings[0], when=first?first.day+' '+first.start+(c.meetings.length>1?' +'+(c.meetings.length-1):''):'Time to be confirmed';
     const meta=el('span','course-meta');meta.append(el('span','',when),el('span','dot','·'),el('span','',c.ects+' ECTS'));details.append(meta);
+    const check=priceCheck(c,out.bid);if(check)details.append(el('span','price-tag '+check.level,check.text+' ('+check.low+'–'+check.high+')'));
     const bid=el('span','course-bid',num.format(out.bid)+' pts');bid.append(el('small',out.reason?'warn':'',out.reason==='conflict'?'Time clash':out.reason==='budget'?'Over budget':'In plan'));
     const chevron=el('span','chev');chevron.innerHTML=icon('chev');
     row.append(el('span','rank',String(i+1).padStart(2,'0')),badge,details,bid,chevron);row.addEventListener('click',()=>editor(c));return row;
@@ -118,6 +122,7 @@ function render(persist=false) {
   renderList(result);renderWallet(result);renderCurve();
   $('margin').value=state.margin;$('margin').style.setProperty('--fill',state.margin/60*100+'%');$('margin-value').value='+'+state.margin+'%';
   renderDebrief($('stress-test'),state.courses,{budget:state.budget,margin:state.margin},id=>promote(id));
+  renderSidebar();renderDetails();renderFriendsTab();
   if(persist)save();
 }
 $('add').onclick=()=>editor();
@@ -139,8 +144,178 @@ $('guide').onclick=()=>openInfo('Field guide','<ol><li><strong>Set your point wa
 $('chart-help').onclick=()=>openInfo('Reading course retention','<p>The curve counts how many of the courses that fit at a 0% increase still fit when all bid estimates rise together. A step down marks a change in your original plan.</p><p>Click the chart or use the Demand shift slider to inspect a scenario. The model uses your own estimates and weekly times. It does not predict seats or lottery outcomes.</p>');
 $('sources').onclick=()=>openInfo('Sources & model','<p>This independent hackathon project explores a question raised by incoming HSG students: how far can a limited bidding budget stretch when demand changes?</p><p>For each scenario, Biddit rounds each increased estimate up to a whole point and reserves that bid if the course fits. The wallet shows planned bids. Actual allocation, tie-breaking, refunds and prices are determined in Compass.</p>'+sources);
 $('reset').onclick=()=>{openInfo('Restore the sample plan?','<p>This replaces your course list, point wallet and demand shift on this device with the fictional example round.</p><div class="dialog-actions"><button class="guide-btn" id="cancel-reset">Keep my plan</button><button class="primary" id="confirm-reset">Restore sample</button></div>');$('cancel-reset').onclick=()=>info.close();$('confirm-reset').onclick=()=>{state=newState();render(true);info.close();announce('Sample plan restored.');};};
-const navWork=document.querySelector('.nav-work'),navStress=document.querySelector('.nav-stress');
-function setNav(stress){navWork.classList.toggle('current',!stress);navStress.classList.toggle('current',stress);}
-new IntersectionObserver(entries=>{for(const entry of entries)if(entry.target===$('stress-test')) setNav(entry.isIntersecting&&entry.boundingClientRect.top<innerHeight*.7);},{threshold:[0,.2,.6,1]}).observe($('stress-test'));
-navWork.onclick=()=>setNav(false);navStress.onclick=()=>setNav(true);
+
+/* ---------- Biddit+ additions: catalog sidebar, tabs, course details, friends ---------- */
+const friendsData = loadFriends();
+let activeCourse = null;
+const inPlan = id => state.courses.some(c => c.id === id);
+const whenText = c => c.meetings.map(m => m.day + ' ' + m.start + '–' + m.end).join(', ') || 'Time to be confirmed';
+
+function togglePlan(id) {
+  const course = catalogById.get(id);
+  if (!course) return;
+  if (inPlan(id)) {
+    state.courses = state.courses.filter(c => c.id !== id);
+    announce(course.title + ' removed from your Bid Coach plan.');
+  } else {
+    const { title, category, ects, estimate, meetings } = course;
+    state.courses.push(structuredClone({ id, title, category, ects, estimate, meetings }));
+    announce(course.title + ' added to your Bid Coach plan.');
+  }
+  render(true);
+}
+
+/* Tabs */
+const tabs = ['details', 'coach', 'friends'];
+function showTab(name) {
+  for (const t of tabs) {
+    $('tab-' + t).setAttribute('aria-selected', String(t === name));
+    $('tab-' + t).tabIndex = t === name ? 0 : -1;
+    $('panel-' + t).hidden = t !== name;
+  }
+}
+for (const t of tabs) $('tab-' + t).addEventListener('click', () => showTab(t));
+$('workspace-tabs').addEventListener('keydown', e => {
+  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  const i = tabs.findIndex(t => $('tab-' + t).getAttribute('aria-selected') === 'true');
+  const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+  showTab(next); $('tab-' + next).focus();
+});
+
+/* Sidebar catalog with filters */
+for (const cat of [...new Set(catalog.map(c => c.category))].sort()) $('f-category').add(new Option(cat, cat));
+for (const id of ['f-category', 'f-ects', 'f-lang', 'f-day']) $(id).addEventListener('change', renderSidebar);
+$('f-search').addEventListener('input', renderSidebar);
+
+function renderSidebar() {
+  const cat = $('f-category').value, ects = $('f-ects').value, lang = $('f-lang').value, freeDay = $('f-day').value;
+  const q = $('f-search').value.trim().toLowerCase();
+  const list = catalog.filter(c =>
+    (!cat || c.category === cat) && (!ects || c.ects === Number(ects)) && (!lang || c.lang === lang) &&
+    (!freeDay || !c.meetings.some(m => m.day === freeDay)) &&
+    (!q || c.title.toLowerCase().includes(q) || c.category.toLowerCase().includes(q)));
+  const box = $('catalog-list');
+  if (!list.length) { box.replaceChildren(el('p', 'cat-empty', 'No courses match these filters.')); return; }
+  box.replaceChildren(...list.map(c => {
+    const row = el('div', 'cat-item' + (activeCourse === c.id ? ' active' : ''));
+    const main = el('button', 'cat-main'); main.type = 'button';
+    main.append(el('span', 'cat-title', c.title));
+    const meta = el('span', 'cat-meta');
+    meta.append(el('span', '', c.ects + ' ECTS'), el('span', '', c.category), el('span', '', (c.meetings[0]?.day ?? '') + ' ' + (c.meetings[0]?.start ?? '')));
+    const pals = friendsTaking(friendsData, c.id).length;
+    if (pals) meta.append(el('span', 'cat-friends', '👥 ' + pals));
+    main.append(meta);
+    main.addEventListener('click', () => { activeCourse = c.id; renderSidebar(); renderDetails(); showTab('details'); });
+    const added = inPlan(c.id);
+    const add = el('button', 'cat-add' + (added ? ' on' : ''), added ? '✓' : '+'); add.type = 'button';
+    add.setAttribute('aria-label', (added ? 'Remove ' : 'Add ') + c.title + (added ? ' from' : ' to') + ' your Bid Coach plan');
+    add.title = added ? 'In your Bid Coach plan (click to remove)' : 'Add to Bid Coach plan';
+    add.addEventListener('click', () => togglePlan(c.id));
+    row.append(main, add);
+    return row;
+  }));
+}
+
+/* Course details */
+function renderDetails() {
+  const box = $('details');
+  const c = activeCourse && catalogById.get(activeCourse);
+  if (!c) {
+    const empty = el('div', 'details-empty');
+    empty.append(el('h3', '', 'Select a course to see its details'), el('p', '', 'Click any course in the list on the left to see its times, past prices and which friends picked it.'));
+    box.replaceChildren(empty); return;
+  }
+  const head = el('div', 'd-head');
+  head.append(el('h2', '', c.title), el('p', 'd-meta', c.ects + ' ECTS · ' + c.category + ' · ' + (c.lang === 'DE' ? 'German' : 'English')));
+  const grid = el('div', 'd-grid');
+
+  const when = el('section', 'card'); when.append(el('h3', '', 'Weekly meetings'));
+  const ul = el('ul', 'meet-list'); for (const m of c.meetings) ul.append(el('li', '', m.day + ' · ' + m.start + '–' + m.end));
+  when.append(ul);
+
+  const prices = el('section', 'card'); prices.append(el('h3', '', 'Past prices (sample)'));
+  const bars = el('div', 'price-bars'); const top = Math.max(...c.pastPrices, 1);
+  c.pastPrices.forEach((p, i) => {
+    const b = el('div'); b.style.height = Math.max(4, p / top * 100) + '%';
+    b.append(el('b', '', String(p)), el('span', '', 'Round ' + (i + 1))); bars.append(b);
+  });
+  const high = Math.max(...c.pastPrices);
+  prices.append(bars, el('p', 'muted', high === 0 ? 'Never full in past rounds: a minimal bid was enough.' : 'Highest past price: ' + high + ' pts. Your model bid: ' + c.estimate + ' pts.'));
+
+  const pals = el('section', 'card'); pals.append(el('h3', '', 'Friends taking it'));
+  const who = friendsTaking(friendsData, c.id);
+  if (who.length) { const people = el('div', 'people'); for (const f of who) people.append(el('span', 'person', '👥 ' + f.name)); pals.append(people); }
+  else pals.append(el('p', 'muted', 'None of your friends picked this yet. Add friends in the Friends tab.'));
+
+  grid.append(when, prices, pals);
+  const actions = el('div', 'd-actions');
+  const add = el('button', 'primary', inPlan(c.id) ? '✓ In your Bid Coach plan — remove' : '+ Add to Bid Coach plan');
+  add.addEventListener('click', () => togglePlan(c.id));
+  const open = el('button', 'guide-btn', 'Open Bid Coach'); open.style.marginLeft = '0';
+  open.addEventListener('click', () => showTab('coach'));
+  actions.append(add, open);
+  box.replaceChildren(head, grid, actions);
+}
+
+/* Friends tab */
+$('me-name').value = friendsData.me;
+$('me-name').addEventListener('input', e => { friendsData.me = e.target.value.slice(0, 30); saveFriends(friendsData); });
+function message(id, text, isError = false) { $(id).textContent = text; $(id).classList.toggle('err', isError); }
+
+$('share-link').addEventListener('click', async () => {
+  const courses = state.courses.map(c => c.id).filter(id => catalogById.has(id));
+  if (!courses.length) { message('share-msg', 'Add courses from the list on the left first.', true); return; }
+  const bids = $('share-bids').checked ? Object.fromEntries(state.courses.filter(c => catalogById.has(c.id)).map(c => [c.id, c.estimate])) : null;
+  const link = location.href.split('#')[0] + '#plan=' + encodePlan({ name: friendsData.me, courses, bids });
+  try { await navigator.clipboard.writeText(link); message('share-msg', 'Link copied. Send it to your friends!'); }
+  catch { message('share-msg', link); }
+});
+$('add-friend').addEventListener('click', () => {
+  const friend = decodePlan($('friend-link').value);
+  if (!friend) { message('friend-msg', "That doesn't look like a Biddit+ share link.", true); return; }
+  addFriend(friendsData, friend); $('friend-link').value = '';
+  message('friend-msg', 'Added ' + friend.name + '’s plan.'); render();
+});
+
+function renderFriendsTab() {
+  const count = friendsData.friends.length;
+  $('friend-count').hidden = !count; $('friend-count').textContent = count;
+  const list = $('friend-list');
+  list.replaceChildren(...friendsData.friends.map(f => {
+    const row = el('div', 'friend-row');
+    const common = f.courses.filter(inPlan).length;
+    row.append(el('strong', '', '👥 ' + f.name), el('span', '', f.courses.length + ' courses · ' + common + ' in common'));
+    const rm = el('button', '', '×'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove ' + f.name);
+    rm.addEventListener('click', () => { friendsData.friends = friendsData.friends.filter(x => x !== f); saveFriends(friendsData); render(); });
+    row.append(rm); return row;
+  }));
+  const ids = [...new Set(friendsData.friends.flatMap(f => f.courses))]
+    .sort((a, b) => friendsTaking(friendsData, b).length - friendsTaking(friendsData, a).length);
+  const together = $('together');
+  if (!ids.length) { together.replaceChildren(el('p', 'muted', 'Once you add a friend, their courses show up here.')); return; }
+  together.replaceChildren(...ids.map(id => {
+    const c = catalogById.get(id);
+    const row = el('div', 'together-row');
+    const info = el('div'); info.append(el('div', 't-title', c.title), el('div', 't-meta', c.ects + ' ECTS · ' + whenText(c)));
+    const people = el('div', 'people');
+    for (const f of friendsTaking(friendsData, id)) {
+      const bid = f.bids[id]; people.append(el('span', 'person', f.name + (bid != null ? ' · ' + bid + ' pts' : '')));
+    }
+    const added = inPlan(id);
+    const btn = el('button', 'small-btn' + (added ? ' on' : ''), added ? '✓ In my plan' : '+ Join'); btn.type = 'button';
+    btn.addEventListener('click', () => togglePlan(id));
+    row.append(info, people, btn); return row;
+  }));
+}
+
+/* Opened a friend's share link? Add them and jump to the Friends tab. */
+const incoming = decodePlan(location.hash);
+if (incoming) {
+  addFriend(friendsData, incoming);
+  $('friend-banner').hidden = false;
+  $('friend-banner').textContent = '👋 You opened ' + incoming.name + '’s plan (' + incoming.courses.length + ' courses). Their picks are below — join a course to take it together.';
+  history.replaceState(null, '', location.pathname + location.search);
+  showTab('friends');
+}
+
 render();save();

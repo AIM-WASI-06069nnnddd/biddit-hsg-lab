@@ -4,66 +4,143 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#00802F">
-  <meta name="description" content="Rehearse an HSG course-bidding round. Rank courses, test a tighter point budget and find a backup before bidding in Compass.">
-  <title>Biddit — HSG bidding simulator</title>
+  <meta name="description" content="A hackathon concept for two new Biddit tabs: a Bid Coach to rehearse your HSG course bids and a Friends tab to plan courses together.">
+  <title>Biddit+ — Bid Coach and Friends concept</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./editor.css">
   <link rel="stylesheet" href="./debrief.css">
+  <link rel="stylesheet" href="./shell.css">
 </head>
-<body>
-  <a class="skip" href="#workspace">Skip to workspace</a>
-  <header class="mast"><div class="bar">
-    <a href="#top" class="brand" aria-label="Biddit home">Biddit<span>.</span></a>
-    <nav aria-label="Main navigation"><a href="#workspace" class="nav-work current">Simulator</a><a class="nav-stress" href="#stress-test">Stress test</a></nav>
-    <button class="guide-btn" id="guide" aria-label="Field guide"><span data-icon="book"></span><span>Field guide</span></button>
-  </div></header>
-  <main class="shell" id="top">
-    <section class="hero" aria-labelledby="headline">
-      <div class="hero-copy">
-        <div class="hero-kicker"><i></i> HSG course bidding</div>
-        <h1 id="headline">Make every<br><em>point count.</em></h1>
-        <p>Rehearse your course bids before you commit in Compass.</p>
+<body class="app">
+  <a class="skip" href="#workspace-tabs">Skip to tabs</a>
+
+  <!-- Narrow icon rail, like Biddit's left edge -->
+  <nav class="rail-nav" aria-label="App">
+    <div class="rail-logo" aria-label="Biddit plus">B<span>+</span></div>
+    <button class="rail-btn" id="guide" title="Field guide" aria-label="Field guide"><span data-icon="book"></span></button>
+    <button class="rail-btn" id="sources" title="Sources and model" aria-label="Sources and model"><span data-icon="info"></span></button>
+  </nav>
+
+  <!-- Course catalog sidebar -->
+  <aside class="sidebar" aria-labelledby="search-title">
+    <div class="side-head">
+      <h2 id="search-title">Search &amp; Filter</h2>
+      <span class="sample-pill">Sample catalog</span>
+    </div>
+    <div class="filters">
+      <select id="f-category" aria-label="Subject"><option value="">All subjects</option></select>
+      <div class="filter-row">
+        <select id="f-ects" aria-label="ECTS"><option value="">ECTS</option><option>3</option><option>4</option><option>6</option></select>
+        <select id="f-lang" aria-label="Language"><option value="">Language</option><option value="EN">English</option><option value="DE">German</option></select>
+        <select id="f-day" aria-label="Free day"><option value="">Free day</option><option value="Mon">No Mon</option><option value="Tue">No Tue</option><option value="Wed">No Wed</option><option value="Thu">No Thu</option><option value="Fri">No Fri</option></select>
       </div>
-      <div class="hero-graph">
-        <div class="chart-title"><span><i></i> Course retention</span><span class="chart-legend">WHAT-IF MODEL</span></div>
-        <div id="curve" aria-live="off"></div>
-        <div class="chart-caption"><span>Increase in estimated bids</span><button id="chart-help" aria-label="How the retention chart works"><span data-icon="info"></span></button></div>
+      <label class="search-box"><span data-icon="search"></span><input id="f-search" type="search" placeholder="Search courses" autocomplete="off"></label>
+    </div>
+    <div id="catalog-list" class="catalog-list" aria-label="Courses"></div>
+  </aside>
+
+  <main class="workspace" id="top">
+    <div class="notice" role="note">
+      <span data-icon="info"></span>
+      <p><strong>Hackathon concept:</strong> two new tabs for Biddit, <b>Bid Coach</b> and <b>Friends</b>. Courses, times and prices are fictional sample data.</p>
+    </div>
+
+    <div class="tabbar" id="workspace-tabs">
+      <span class="tab-group">This semester</span>
+      <div role="tablist" aria-label="Workspace">
+        <button role="tab" class="tab" id="tab-details" aria-controls="panel-details" aria-selected="false">Course Details</button>
+        <button role="tab" class="tab" id="tab-coach" aria-controls="panel-coach" aria-selected="true">Bid Coach <i class="new">New</i></button>
+        <button role="tab" class="tab" id="tab-friends" aria-controls="panel-friends" aria-selected="false">Friends <i class="new">New</i><b class="count" id="friend-count" hidden></b></button>
       </div>
+    </div>
+
+    <!-- COURSE DETAILS -->
+    <section class="tabpanel" id="panel-details" role="tabpanel" aria-labelledby="tab-details" hidden>
+      <div id="details" class="details"></div>
     </section>
-    <section id="workspace" aria-labelledby="workspace-title">
-      <div class="section-title"><div><div class="eyeline" id="round-kind">Fictional sample round</div><h2 id="workspace-title">Round workspace</h2></div><div class="autosave" id="save-state"><span data-icon="device"></span> <span>Saved on this device</span></div></div>
-      <div class="layout">
-        <section class="panel courses" aria-labelledby="shortlist-title">
-          <header class="panel-head"><div><h3 id="shortlist-title">Course shortlist</h3><p>Ordered by your priority.</p></div><button class="primary" id="add"><span data-icon="plus"></span> Add course</button></header>
-          <div class="list-head"><span>Priority / course</span><span>Model bid</span></div>
-          <div id="course-list"></div>
+
+    <!-- BID COACH: the original bidding rehearsal -->
+    <section class="tabpanel" id="panel-coach" role="tabpanel" aria-labelledby="tab-coach">
+      <div class="shell coach">
+        <section class="hero" aria-labelledby="headline">
+          <div class="hero-copy">
+            <div class="hero-kicker"><i></i> Bid Coach</div>
+            <h1 id="headline">Make every<br><em>point count.</em></h1>
+            <p>Rehearse your course bids before you commit in Compass.</p>
+          </div>
+          <div class="hero-graph">
+            <div class="chart-title"><span><i></i> Course retention</span><span class="chart-legend">WHAT-IF MODEL</span></div>
+            <div id="curve" aria-live="off"></div>
+            <div class="chart-caption"><span>Increase in estimated bids</span><button id="chart-help" aria-label="How the retention chart works"><span data-icon="info"></span></button></div>
+          </div>
         </section>
-        <aside class="rail" aria-label="Scenario controls">
-          <section class="panel wallet">
-            <header class="mini-head"><h3>Point wallet</h3><button class="icon-btn" id="edit-budget" aria-label="Edit point budget" title="Edit point budget"><span data-icon="edit"></span></button></header>
-            <div class="wallet-val"><strong id="spent">0</strong><span> / <b id="budget">1,000</b> pts</span></div>
-            <div class="allocation-bar" id="allocation-bar" aria-hidden="true"></div>
-            <div class="bar-legend"><span><i></i> Planned bids</span><span id="reserve"></span></div>
-            <div class="wallet-metrics"><div><span>Courses in plan</span><strong id="in-plan"></strong></div><div><span>Planned ECTS</span><strong id="credits"></strong></div></div>
-          </section>
-          <section class="panel demand">
-            <div class="mini-head"><h3>Demand shift</h3><span class="tuning" data-icon="sliders"></span></div>
-            <p>Raise every bid estimate and see which courses still fit.</p>
-            <div class="slider-head"><label for="margin">Bid increase</label><output id="margin-value" for="margin">+0%</output></div>
-            <input type="range" min="0" max="60" step="1" value="0" id="margin">
-            <div class="range-labels"><span>0%</span><span>+30%</span><span>+60%</span></div>
-          </section>
-        </aside>
+        <section id="workspace" aria-labelledby="workspace-title">
+          <div class="section-title"><div><div class="eyeline" id="round-kind">Fictional sample round</div><h2 id="workspace-title">Round workspace</h2></div><div class="autosave" id="save-state"><span data-icon="device"></span> <span>Saved on this device</span></div></div>
+          <div class="layout">
+            <section class="panel courses" aria-labelledby="shortlist-title">
+              <header class="panel-head"><div><h3 id="shortlist-title">Course shortlist</h3><p>Ordered by your priority. Add courses from the list on the left.</p></div><button class="primary" id="add"><span data-icon="plus"></span> Add course</button></header>
+              <div class="list-head"><span>Priority / course</span><span>Model bid</span></div>
+              <div id="course-list"></div>
+            </section>
+            <aside class="rail" aria-label="Scenario controls">
+              <section class="panel wallet">
+                <header class="mini-head"><h3>Point wallet</h3><button class="icon-btn" id="edit-budget" aria-label="Edit point budget" title="Edit point budget"><span data-icon="edit"></span></button></header>
+                <div class="wallet-val"><strong id="spent">0</strong><span> / <b id="budget">1,000</b> pts</span></div>
+                <div class="allocation-bar" id="allocation-bar" aria-hidden="true"></div>
+                <div class="bar-legend"><span><i></i> Planned bids</span><span id="reserve"></span></div>
+                <div class="wallet-metrics"><div><span>Courses in plan</span><strong id="in-plan"></strong></div><div><span>Planned ECTS</span><strong id="credits"></strong></div></div>
+              </section>
+              <section class="panel demand">
+                <div class="mini-head"><h3>Demand shift</h3><span class="tuning" data-icon="sliders"></span></div>
+                <p>Raise every bid estimate and see which courses still fit.</p>
+                <div class="slider-head"><label for="margin">Bid increase</label><output id="margin-value" for="margin">+0%</output></div>
+                <input type="range" min="0" max="60" step="1" value="0" id="margin">
+                <div class="range-labels"><span>0%</span><span>+30%</span><span>+60%</span></div>
+              </section>
+            </aside>
+          </div>
+        </section>
+        <section id="stress-test" aria-label="Stress test"></section>
+        <div class="bottom-actions"><span><span data-icon="info"></span> Sample courses and estimates are fictional.</span><button class="text-button" id="reset">Restore sample plan</button></div>
       </div>
     </section>
-    <section id="stress-test" aria-label="Stress test"></section>
-    <div class="bottom-actions"><span><span data-icon="info"></span> Sample courses and estimates are fictional.</span><button class="text-button" id="reset">Restore sample plan</button></div>
+
+    <!-- FRIENDS -->
+    <section class="tabpanel" id="panel-friends" role="tabpanel" aria-labelledby="tab-friends" hidden>
+      <div class="friends">
+        <div id="friend-banner" class="friend-banner" hidden></div>
+        <div class="friends-grid">
+          <section class="card">
+            <h3>Share your plan</h3>
+            <p class="muted">Friends open your link and see which courses you're bidding on. Nothing is uploaded: the plan lives inside the link.</p>
+            <label class="field">Your name<input id="me-name" type="text" maxlength="30" placeholder="e.g. Lena" autocomplete="nickname"></label>
+            <label class="check"><input id="share-bids" type="checkbox"> Also share my bid points</label>
+            <button class="primary" id="share-link"><span data-icon="link"></span> Copy share link</button>
+            <p class="hint" id="share-msg" aria-live="polite"></p>
+          </section>
+          <section class="card">
+            <h3>Add a friend</h3>
+            <p class="muted">Paste a Biddit+ link a friend sent you.</p>
+            <div class="inline"><input id="friend-link" type="text" placeholder="Paste link here" aria-label="Friend's share link"><button class="primary" id="add-friend">Add</button></div>
+            <p class="hint" id="friend-msg" aria-live="polite"></p>
+            <div id="friend-list" class="friend-list"></div>
+          </section>
+        </div>
+        <section class="card">
+          <h3>Courses your friends picked</h3>
+          <p class="muted">Take a class together: add a course to your Bid Coach plan with one click.</p>
+          <div id="together" class="together"></div>
+        </section>
+      </div>
+    </section>
+
+    <footer class="app-foot"><span class="foot-word">Biddit+</span><span>Independent START hackathon concept. Not affiliated with HSG, SHSG or the official Biddit.</span></footer>
   </main>
-  <footer><div class="foot-inner"><span class="foot-word">Biddit.</span><span>Independent HSG hackathon demo</span><button class="text-button" id="sources">Sources &amp; model</button></div></footer>
+
   <dialog id="info-dialog" aria-labelledby="info-title"><div class="info-head"><h2 id="info-title"></h2><button class="icon-btn" id="info-close" aria-label="Close dialog"><span data-icon="close"></span></button></div><div id="info-content"></div></dialog>
   <div class="sr-only" role="status" aria-live="polite" id="announcement"></div>
-  <noscript><p class="shell">Enable JavaScript to rehearse a bidding round.</p></noscript>
+  <noscript><p>Enable JavaScript to use Biddit+.</p></noscript>
   <script type="module" src="./app.mjs"></script>
 </body>
 </html>
