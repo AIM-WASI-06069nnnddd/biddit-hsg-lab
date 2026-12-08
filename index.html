@@ -1,69 +1,93 @@
 <!doctype html>
-<html lang="en">
+<html lang="de">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#00802F">
-  <meta name="description" content="Rehearse an HSG course-bidding round. Rank courses, test a tighter point budget and find a backup before bidding in Compass.">
-  <title>Biddit — HSG bidding simulator</title>
+  <meta name="theme-color" content="#07572e">
+  <meta name="description" content="Biddit Pro × AI in Management. Plane die englischsprachigen HSG-Assessment-Kurse mit echten Kursterminen, Gruppen und einem Bidding-Probelauf.">
+  <title>Biddit Pro × AI in Management | Assessment-Kursplan</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./editor.css">
   <link rel="stylesheet" href="./debrief.css">
 </head>
 <body>
-  <a class="skip" href="#workspace">Skip to workspace</a>
-  <header class="mast"><div class="bar">
-    <a href="#top" class="brand" aria-label="Biddit home">Biddit<span>.</span></a>
-    <nav aria-label="Main navigation"><a href="#workspace" class="nav-work current">Simulator</a><a class="nav-stress" href="#stress-test">Stress test</a></nav>
-    <button class="guide-btn" id="guide" aria-label="Field guide"><span data-icon="book"></span><span>Field guide</span></button>
-  </div></header>
-  <main class="shell" id="top">
-    <section class="hero" aria-labelledby="headline">
-      <div class="hero-copy">
-        <div class="hero-kicker"><i></i> HSG course bidding</div>
-        <h1 id="headline">Make every<br><em>point count.</em></h1>
-        <p>Rehearse your course bids before you commit in Compass.</p>
+  <a class="skip" href="#workspace" data-de="Zum Kursplan" data-en="Skip to planner">Zum Kursplan</a>
+  <header class="mast">
+    <div class="lockup">
+      <a class="brand" href="#plan" aria-label="Biddit Pro">Biddit <b>Pro</b></a>
+      <span class="cross" aria-hidden="true">×</span>
+      <a class="aim-brand" href="https://www.aim-club.ch/" target="_blank" rel="noopener" aria-label="AIM – AI in Management Club">
+        <img src="./assets/aim-logo.svg" width="64" height="15" alt="AIM">
+        <span>AI in Management</span>
+      </a>
+    </div>
+    <div class="top-tools">
+      <button id="guide" class="plain helper" type="button" data-de="So geht’s" data-en="How it works">So geht’s</button>
+      <div class="languages" aria-label="Language"><button id="de" type="button" lang="de" aria-label="Deutsch">DE</button><button id="en" type="button" lang="en" aria-label="English">EN</button></div>
+    </div>
+  </header>
+  <main>
+    <section class="intro">
+      <div><h1 data-de="Dein Kursplan fürs Assessment" data-en="Your Assessment course planner">Dein Kursplan fürs Assessment</h1>
+        <p data-de="Wähle deine Kursgruppen. Sieh sofort, ob die Termine zusammenpassen und deine Bidding-Punkte reichen." data-en="Pick your course groups. See which classes overlap and whether your bidding points cover your choices.">Wähle deine Kursgruppen. Sieh sofort, ob die Termine zusammenpassen und deine Bidding-Punkte reichen.</p>
       </div>
-      <div class="hero-graph">
-        <div class="chart-title"><span><i></i> Course retention</span><span class="chart-legend">WHAT-IF MODEL</span></div>
-        <div id="curve" aria-live="off"></div>
-        <div class="chart-caption"><span>Increase in estimated bids</span><button id="chart-help" aria-label="How the retention chart works"><span data-icon="info"></span></button></div>
-      </div>
+      <label class="term-label"><span>Semester</span><select id="term"></select></label>
     </section>
-    <section id="workspace" aria-labelledby="workspace-title">
-      <div class="section-title"><div><div class="eyeline" id="round-kind">Fictional sample round</div><h2 id="workspace-title">Round workspace</h2></div><div class="autosave" id="save-state"><span data-icon="device"></span> <span>Saved on this device</span></div></div>
-      <div class="layout">
-        <section class="panel courses" aria-labelledby="shortlist-title">
-          <header class="panel-head"><div><h3 id="shortlist-title">Course shortlist</h3><p>Ordered by your priority.</p></div><button class="primary" id="add"><span data-icon="plus"></span> Add course</button></header>
-          <div class="list-head"><span>Priority / course</span><span>Model bid</span></div>
-          <div id="course-list"></div>
-        </section>
-        <aside class="rail" aria-label="Scenario controls">
-          <section class="panel wallet">
-            <header class="mini-head"><h3>Point wallet</h3><button class="icon-btn" id="edit-budget" aria-label="Edit point budget" title="Edit point budget"><span data-icon="edit"></span></button></header>
-            <div class="wallet-val"><strong id="spent">0</strong><span> / <b id="budget">1,000</b> pts</span></div>
-            <div class="allocation-bar" id="allocation-bar" aria-hidden="true"></div>
-            <div class="bar-legend"><span><i></i> Planned bids</span><span id="reserve"></span></div>
-            <div class="wallet-metrics"><div><span>Courses in plan</span><strong id="in-plan"></strong></div><div><span>Planned ECTS</span><strong id="credits"></strong></div></div>
-          </section>
-          <section class="panel demand">
-            <div class="mini-head"><h3>Demand shift</h3><span class="tuning" data-icon="sliders"></span></div>
-            <p>Raise every bid estimate and see which courses still fit.</p>
-            <div class="slider-head"><label for="margin">Bid increase</label><output id="margin-value" for="margin">+0%</output></div>
-            <input type="range" min="0" max="60" step="1" value="0" id="margin">
-            <div class="range-labels"><span>0%</span><span>+30%</span><span>+60%</span></div>
-          </section>
-        </aside>
+    <div class="navigation" id="workspace">
+      <nav aria-label="Planner"><a id="nav-plan" href="#plan"><span data-de="Mein Plan" data-en="My plan">Mein Plan</span> <span id="plan-count" class="count"></span></a><a id="nav-catalog" href="#catalog"><span data-de="Kursverzeichnis" data-en="Course catalogue">Kursverzeichnis</span> <span id="catalog-count" class="count"></span></a></nav>
+      <span class="save-status" id="save-state"></span>
+    </div>
+    <div id="loading" role="status">Kursverzeichnis wird geladen …</div>
+    <section id="plan-screen" class="workspace" hidden aria-labelledby="plan-title">
+      <div class="plan-column">
+        <div class="area-head">
+          <div><h2 id="plan-title" data-de="Deine Auswahl" data-en="Your courses">Deine Auswahl</h2><p id="plan-help"></p></div>
+          <button id="add" type="button" class="primary"><span aria-hidden="true">+</span> <span data-de="Kurs hinzufügen" data-en="Add a course">Kurs hinzufügen</span></button>
+        </div>
+        <div class="table-heading"><span data-de="Priorität und Kursgruppe" data-en="Priority and course group">Priorität und Kursgruppe</span><span data-de="Gebot" data-en="Bid">Gebot</span></div>
+        <div id="course-list"></div>
+        <div class="plan-tools"><button id="custom" type="button" class="text-button" data-de="Eigenen Termin eintragen" data-en="Add a custom course">Eigenen Termin eintragen</button><button id="reset" type="button" class="text-button" data-de="Plan zurücksetzen" data-en="Reset plan">Plan zurücksetzen</button></div>
       </div>
+      <aside class="results" aria-labelledby="result-title">
+        <h2 id="result-title" data-de="Dein Ergebnis" data-en="Your result">Dein Ergebnis</h2>
+        <div class="score"><strong id="fit"></strong><span id="fit-label"></span></div>
+        <p class="outcome" id="outcome"></p>
+        <div class="budget-section"><h3 data-de="Punktebudget" data-en="Points budget">Punktebudget</h3><div id="wallets"></div></div>
+        <details id="what-if" class="scenario">
+          <summary data-de="Was, wenn höhere Gebote nötig sind?" data-en="What if I need to bid more?">Was, wenn höhere Gebote nötig sind?</summary>
+          <div class="scenario-content">
+            <p data-de="Erhöhe alle angenommenen Gebote gleichzeitig. Dein Plan zeigt sofort, welche Kurse noch passen." data-en="Raise all your estimated bids together. Your plan updates to show which courses still fit.">Erhöhe alle angenommenen Gebote gleichzeitig.</p>
+            <div class="range-head"><label for="margin" data-de="Gebote erhöhen" data-en="Raise bids by">Gebote erhöhen</label><output id="margin-value" for="margin">+0 %</output></div>
+            <input type="range" id="margin" min="0" max="60" value="0" step="1">
+            <div class="range-labels"><span>0 %</span><span>+30 %</span><span>+60 %</span></div>
+            <div id="stress-test"></div>
+          </div>
+        </details>
+      </aside>
     </section>
-    <section id="stress-test" aria-label="Stress test"></section>
-    <div class="bottom-actions"><span><span data-icon="info"></span> Sample courses and estimates are fictional.</span><button class="text-button" id="reset">Restore sample plan</button></div>
+    <section id="catalog-screen" hidden aria-labelledby="catalog-title">
+      <div class="catalog-top">
+        <div><h2 id="catalog-title" data-de="Kurse auf Englisch" data-en="Courses taught in English">Kurse auf Englisch</h2><p id="catalog-description"></p></div>
+        <div class="catalog-filters">
+          <label><span data-de="Kurs suchen" data-en="Find a course">Kurs suchen</span><input id="search" type="search" autocomplete="off"></label>
+          <label><span data-de="Bereich" data-en="Subject area">Bereich</span><select id="category"></select></label>
+        </div>
+      </div>
+      <p class="catalog-result-count" id="found" aria-live="polite"></p>
+      <div id="catalog-list"></div>
+    </section>
   </main>
-  <footer><div class="foot-inner"><span class="foot-word">Biddit.</span><span>Independent HSG hackathon demo</span><button class="text-button" id="sources">Sources &amp; model</button></div></footer>
-  <dialog id="info-dialog" aria-labelledby="info-title"><div class="info-head"><h2 id="info-title"></h2><button class="icon-btn" id="info-close" aria-label="Close dialog"><span data-icon="close"></span></button></div><div id="info-content"></div></dialog>
-  <div class="sr-only" role="status" aria-live="polite" id="announcement"></div>
-  <noscript><p class="shell">Enable JavaScript to rehearse a bidding round.</p></noscript>
+  <footer>
+    <span data-de="Unabhängige Hackathon-Demo · Stand 8. Dezember 2026" data-en="Independent hackathon demo · Updated 8 December 2026">Unabhängige Hackathon-Demo · Stand 8. Dezember 2026</span>
+    <div><a href="https://courses.unisg.ch/event/event-hierarchy" target="_blank" rel="noopener" data-de="HSG-Kursverzeichnis" data-en="HSG course catalogue">HSG-Kursverzeichnis</a><button class="text-button" id="sources" type="button" data-de="Daten & Berechnung" data-en="Data & calculations">Daten &amp; Berechnung</button></div>
+  </footer>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-head"><h2 id="dialog-title"></h2><button type="button" id="dialog-close" class="close-button" aria-label="Schließen">×</button></div>
+    <div id="dialog-body"></div>
+  </dialog>
+  <div class="sr-only" role="status" id="announcement" aria-live="polite"></div>
+  <noscript><p>Für den interaktiven Kursplan bitte JavaScript aktivieren.</p></noscript>
   <script type="module" src="./app.mjs"></script>
 </body>
 </html>

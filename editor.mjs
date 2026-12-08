@@ -1,238 +1,198 @@
-import { demoCourses } from './engine.mjs';
+import { button, categoryText, courseType, dateText, element as el, groupText, number, poolText, slotText, sourceLink, t, weekday } from './ui.mjs';
 
-const weekdays = [
-  ['Mon', 'Monday'], ['Tue', 'Tuesday'], ['Wed', 'Wednesday'],
-  ['Thu', 'Thursday'], ['Fri', 'Friday'], ['Sat', 'Saturday'], ['Sun', 'Sunday'],
-];
+const dialog = document.getElementById('dialog');
+const body = document.getElementById('dialog-body');
+const dismiss = document.getElementById('dialog-close');
+let returnFocus = null;
 
-// Keep the trigger accessible even if saving re-renders the planner's rows.
-function modal(title, body, action) {
-  for (const previous of document.querySelectorAll('dialog.be-modal')) {
-    if (previous.open) previous.close();
-    previous.remove();
+export function closeDialog() {
+  dialog.close();
+}
+
+dismiss.addEventListener('click', closeDialog);
+dialog.addEventListener('close', () => {
+  document.documentElement.classList.remove('modal-open');
+  if (returnFocus?.isConnected) returnFocus.focus({preventScroll:true});
+  else {
+    const replacement = returnFocus?.id ? document.getElementById(returnFocus.id) : null;
+    (replacement || document.getElementById('nav-plan')).focus({preventScroll:true});
   }
-  const trigger = document.activeElement;
-  const dialog = document.createElement('dialog');
-  dialog.className = 'be-modal';
-  dialog.setAttribute('aria-labelledby', 'be-title');
-  dialog.innerHTML = `
-    <form class="be-form">
-      <div class="be-header"><h2 id="be-title"></h2><button type="button" class="be-close" aria-label="Close editor">×</button></div>
-      <div class="be-body">${body}</div>
-      <div class="be-footer"><button class="be-button be-cancel" type="button">Cancel</button><button class="be-button be-primary" type="submit"></button></div>
-    </form>`;
-  const find = selector => dialog.querySelector(selector);
-  find('h2').textContent = title;
-  find('[type="submit"]').textContent = action;
-  find('.be-close').onclick = find('.be-cancel').onclick = () => dialog.close();
-  dialog.addEventListener('click', event => {
-    if (event.target === dialog) dialog.close();
-  });
-  dialog.addEventListener('close', () => {
-    dialog.remove();
-    if (document.querySelector('dialog.be-modal[open]')) return;
-    document.documentElement.classList.remove('be-lock');
-    if (trigger?.isConnected) {
-      trigger.focus({ preventScroll: true });
-      return;
-    }
-    if (!trigger) return;
-    const markers = Array.from(trigger.attributes).filter(({ name }) => name === 'id' || name.startsWith('data-'));
-    const selector = markers.map(({ name, value }) => '[' + CSS.escape(name) + '="' + CSS.escape(value) + '"]').join('');
-    const replacement = selector && document.querySelector(trigger.tagName + selector);
-    replacement?.focus?.({ preventScroll: true });
-  }, { once: true });
-  document.body.append(dialog);
-  function show() {
-    document.documentElement.classList.add('be-lock');
+});
+dialog.addEventListener('click', event => {
+  if (event.target !== dialog) return;
+  const box = dialog.getBoundingClientRect();
+  if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) closeDialog();
+});
+
+export function openDialog(title, ...content) {
+  if (!dialog.open) returnFocus = document.activeElement;
+  document.getElementById('dialog-title').textContent = title;
+  dismiss.setAttribute('aria-label',t('Schliessen','Close'));
+  body.replaceChildren(...content);
+  if (!dialog.open) {
+    document.documentElement.classList.add('modal-open');
     dialog.showModal();
   }
-  return { dialog, form: find('form'), find, show };
+  const focus = body.querySelector('[autofocus]') || dismiss;
+  focus.focus({preventScroll:true});
 }
 
-function validateWhole(input) {
-  input.setCustomValidity(Number.isSafeInteger(input.valueAsNumber) && input.valueAsNumber >= 0 && input.valueAsNumber <= 1_000_000
-    ? '' : 'Enter a whole number from 0 to 1,000,000 points.');
-  return input.reportValidity();
+function field(label, input) {
+  const wrapper = el('label','field');
+  wrapper.append(el('span','',label),input);
+  return wrapper;
 }
 
-export function openBudgetEditor(budget, onSave) {
-  const { dialog, form, find, show } = modal('Edit point budget', `
-    <label class="be-field">Available bidding points<input name="budget" type="number" inputmode="numeric" min="0" max="1000000" step="1" required autofocus></label>
-    <p class="be-help">Use the number of points available in the bidding round you want to rehearse.</p>
-  `, 'Save budget');
-  const input = find('[name="budget"]');
-  input.value = budget;
-  input.oninput = () => input.setCustomValidity('');
-  form.onsubmit = event => {
-    event.preventDefault();
-    if (!validateWhole(input)) return;
-    dialog.close();
-    onSave(input.valueAsNumber);
-  };
-  show();
+function numericInput(name, value, max = 1000000) {
+  const input = el('input');
+  input.type='number';
+  input.name=name;
+  input.required=true;
+  input.min='0';
+  input.max=String(max);
+  input.step='1';
+  input.value=String(value);
+  return input;
 }
 
-const editorFields = `
-  <label class="be-field be-starter" hidden>Start with<select name="starter"><option value="">My own course</option></select></label>
-  <label class="be-field">Course title<input type="text" name="title" maxlength="200" placeholder="e.g. Venture Building" required autofocus></label>
-  <div class="be-pair">
-    <label class="be-field">Estimated bid <span class="be-unit">points</span><input type="number" name="estimate" min="0" max="1000000" step="1" inputmode="numeric" required></label>
-    <label class="be-field">Credits <span class="be-unit">ECTS</span><input type="number" name="ects" min="0" max="1000" step="any" inputmode="decimal" required></label>
-  </div>
-  <label class="be-field">Subject <span class="be-unit">optional</span><input name="category" maxlength="80" type="text" placeholder="e.g. Management"></label>
-  <section class="be-section" aria-labelledby="be-schedule-title">
-    <div class="be-section-head"><h3 id="be-schedule-title">Weekly meetings</h3><button type="button" class="be-link" data-add>+ Add meeting</button></div>
-    <div data-meetings></div><p class="be-help be-empty" hidden>No meeting times entered. Timetable clashes cannot be checked for this course.</p>
-  </section>
-  <section class="be-section be-order" hidden aria-labelledby="be-order-title">
-    <div class="be-section-head"><h3 id="be-order-title">Wishlist priority</h3><span class="be-position" aria-live="polite"></span></div>
-    <div class="be-move-group"><button type="button" class="be-button" data-move="-1">Move up</button><button type="button" class="be-button" data-move="1">Move down</button></div>
-  </section>
-  <div class="be-remove-area" hidden><button type="button" class="be-remove">Remove course</button><span class="be-help" aria-live="polite"></span></div>
-`;
-
-function meetingRow(meeting) {
-  const row = document.createElement('div');
-  row.className = 'be-meeting';
-  row.innerHTML = `<label class="be-field">Day<select data-day></select></label>
-    <label class="be-field">Start<input data-start type="time" required></label>
-    <label class="be-field">End<input data-end type="time" required></label>
-    <button type="button" class="be-drop" aria-label="Remove meeting" title="Remove meeting">×</button>`;
-  const select = row.querySelector('select');
-  for (const [code, name] of weekdays) select.add(new Option(name, code));
-  select.value = meeting.day;
-  row.querySelector('[data-start]').value = meeting.start;
-  row.querySelector('[data-end]').value = meeting.end;
-  return row;
+function actions(form, submitTitle, secondary) {
+  const row = el('div','form-actions');
+  row.append(secondary || button(t('Abbrechen','Cancel'),'secondary',closeDialog));
+  const submit = el('button','primary',submitTitle);
+  submit.type='submit';
+  row.append(submit);
+  form.append(row);
 }
 
-export function openCourseEditor({ course = null, courses, onSave, onRemove, onMove }) {
-  const editing = Boolean(course);
-  const { dialog, form, find, show } = modal(editing ? 'Edit course' : 'Add a course', editorFields, editing ? 'Save changes' : 'Add to wishlist');
-  const { starter, title, estimate, ects, category } = form.elements;
-  const meetingsList = find('[data-meetings]');
-  const emptyNote = find('.be-empty');
-  const candidates = demoCourses.filter(sample => !courses.some(existing => existing.id === sample.id));
-  const blank = { title: '', category: '', estimate: '', ects: '', meetings: [] };
-  const used = new Set(courses.map(item => item.id));
-  let customId;
-  function ownId() {
-    while (!customId || used.has(customId)) {
-      customId = 'custom-' + (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2));
-    }
-    return customId;
-  }
+export function editBudget(pool, value, save) {
+  const form = el('form','editor-form');
+  const amount = numericInput('budget',value);
+  amount.autofocus = true;
+  form.append(field(poolText(pool) + t(' · verfügbare Punkte',' · available points'),amount),
+    el('p','muted',t('Übernimm deinen aktuellen Punktestand aus Compass.','Use the points shown in your Compass account.')));
+  actions(form,t('Budget speichern','Save budget'));
+  form.onsubmit = event => { event.preventDefault(); save(amount.valueAsNumber); closeDialog(); };
+  openDialog(t('Punktebudget ändern','Edit points budget'),form);
+}
 
-  function appendMeeting(meeting, focus) {
-    const row = meetingRow(meeting);
-    row.querySelector('.be-drop').onclick = () => {
-      row.remove();
-      for (const input of meetingsList.querySelectorAll('[data-end]')) input.setCustomValidity('');
-      emptyNote.hidden = Boolean(meetingsList.childElementCount);
-      find('[data-add]').focus();
-    };
-    meetingsList.append(row);
-    emptyNote.hidden = true;
-    if (focus) row.querySelector('select').focus();
+function schedule(course) {
+  const details = el('details','schedule');
+  const summary = el('summary','',t('Alle Termine','All meetings')+' ('+course.meetings.length+')');
+  const dates = el('ul');
+  for (const meet of course.meetings) {
+    dates.append(el('li','',(meet.date ? weekday(meet.day)+' '+dateText(meet.date) : weekday(meet.day))+' · '+meet.start+'–'+meet.end));
   }
+  details.append(summary,dates);
+  return details;
+}
 
-  function loadFields(data) {
-    title.value = data.title;
-    estimate.value = data.estimate;
-    ects.value = data.ects;
-    category.value = data.category || '';
-    meetingsList.replaceChildren();
-    emptyNote.hidden = false;
-    for (const meeting of data.meetings) appendMeeting(meeting, false);
-    title.setCustomValidity('');
-    estimate.setCustomValidity('');
-  }
+function priorityField(rank, size) {
+  const input = el('select');
+  input.name='priority';
+  for (let pos=1;pos<=size;pos++) input.add(new Option(String(pos),String(pos)));
+  input.value=String(rank);
+  return input;
+}
 
-  loadFields(course ?? blank);
-  if (!editing && candidates.length) {
-    const samples = document.createElement('optgroup');
-    samples.label = 'Fictional example courses';
-    for (const sample of candidates) samples.append(new Option(sample.title, sample.id));
-    starter.append(samples);
-    find('.be-starter').hidden = false;
-    starter.onchange = () => loadFields(candidates.find(item => item.id === starter.value) ?? blank);
-  }
-
-  find('[data-add]').onclick = () => appendMeeting({ day: 'Mon', start: '', end: '' }, true);
-  form.addEventListener('input', () => {
-    title.setCustomValidity('');
-    estimate.setCustomValidity('');
-    for (const input of meetingsList.querySelectorAll('[data-end]')) input.setCustomValidity('');
+function removeControl(onRemove) {
+  const del = button(t('Entfernen','Remove'),'danger',()=>{
+    if (del.dataset.confirm === 'yes') {onRemove(); closeDialog(); }
+    else {del.dataset.confirm='yes';del.textContent=t('Entfernen bestätigen','Confirm removal');}
   });
+  return del;
+}
 
-  if (editing && onMove) {
-    let position = courses.findIndex(entry => entry.id === course.id);
-    const up = find('[data-move="-1"]');
-    const down = find('[data-move="1"]');
-    const refreshPosition = () => {
-      find('.be-position').textContent = (position + 1) + ' of ' + courses.length;
-      up.disabled = position <= 0;
-      down.disabled = position >= courses.length - 1;
-    };
-    if (position >= 0) {
-      find('.be-order').hidden = false;
-      refreshPosition();
-      for (const button of [up, down]) {
-        button.onclick = () => {
-          const delta = Number(button.dataset.move);
-          onMove(course.id, delta);
-          position += delta;
-          refreshPosition();
-          if (button.disabled) (delta < 0 ? down : up).focus();
-        };
-      }
-    }
+export function editCatalogueCourse({listing, initialId, current, entries, save, remove}) {
+  const form = el('form','editor-form');
+  const group = el('select');
+  group.name='group';
+  const already = new Set(entries.filter(entry=>entry.id!==current?.id).map(entry=>entry.id));
+  for (const course of listing.sections) {
+    const used = already.has(course.id);
+    const opt = new Option(groupText(course)+' · '+slotText(course.meetings)+(used?t(' · im Plan',' · in plan'):''),course.id);
+    opt.disabled=used; group.add(opt);
   }
-
-  if (editing && onRemove) {
-    const area = find('.be-remove-area');
-    const remove = find('.be-remove');
-    area.hidden = false;
-    let confirming = false;
-    remove.onclick = () => {
-      if (confirming) {
-        dialog.close();
-        onRemove(course.id);
-      } else {
-        confirming = true;
-        remove.textContent = 'Confirm removal';
-        area.querySelector('span').textContent = 'Remove this course from your wishlist?';
-      }
-    };
+  const firstAvailable = listing.sections.find(c=>!already.has(c.id));
+  group.value = initialId && !already.has(initialId) ? initialId : firstAvailable?.id || '';
+  const courseInfo = el('div','course-info');
+  const rank = current ? entries.findIndex(item=>item.id===current.id)+1 : entries.length+1;
+  const priority = priorityField(rank,current ? entries.length : entries.length+1);
+  const estimate = numericInput('estimate',current?.estimate ?? 0);
+  function refreshInfo() {
+    const selected=listing.sections.find(c=>c.id===group.value);
+    if (!selected) {courseInfo.replaceChildren();return;}
+    const official=el('p','official-title', selected.baseTitle);
+    const name=el('p','small-muted', [selected.code,categoryText(selected.category),selected.ects==null?t('Keine ECTS ausgewiesen','ECTS not listed'):number(selected.ects)+' ECTS'].join(' · '));
+    courseInfo.replaceChildren(official,name,schedule(selected),sourceLink(selected));
   }
-
-  form.onsubmit = event => {
+  group.onchange=refreshInfo;
+  if (listing.sections.length>1) form.append(field(t('Kursgruppe','Course group'),group));
+  form.append(courseInfo);
+  refreshInfo();
+  const pair=el('div','field-pair');
+  pair.append(field(t('Dein Gebot in Punkten','Your bid in points'),estimate),field(t('Priorität im Plan','Plan priority'),priority));
+  form.append(pair,el('p','muted',t('Die Punktzahl ist deine Annahme für diesen Probelauf.','This is your own bid estimate for this practice plan.')));
+  actions(form,current?t('Änderungen speichern','Save changes'):t('Zum Plan hinzufügen','Add to plan'),current?removeControl(remove):null);
+  form.onsubmit=event=>{
     event.preventDefault();
-    const name = title.value.trim();
-    title.setCustomValidity(name ? '' : 'Enter a course title.');
-    if (!title.reportValidity() || !validateWhole(estimate)) return;
-    const meetings = [];
-    for (const row of meetingsList.children) {
-      const day = row.querySelector('[data-day]').value;
-      const start = row.querySelector('[data-start]').value;
-      const endInput = row.querySelector('[data-end]');
-      const end = endInput.value;
-      const simultaneous = meetings.some(other => other.day === day && start < other.end && other.start < end);
-      endInput.setCustomValidity(start >= end ? 'End time must follow start time.' : simultaneous ? 'This meeting overlaps another meeting for this course.' : '');
-      if (!endInput.reportValidity()) return;
-      meetings.push({ day, start, end });
-    }
-    const id = course?.id ?? (starter.value || ownId());
-    const duplicates = courses.filter(existing => existing.id === id).length;
-    if (duplicates > (editing ? 1 : 0)) {
-      title.setCustomValidity('This course is already in your wishlist.');
-      title.reportValidity();
-      return;
-    }
-    const updated = { ...course, id, title: name, category: category.value.trim() || 'Custom', estimate: estimate.valueAsNumber, ects: ects.valueAsNumber, meetings };
-    dialog.close();
-    onSave(updated);
+    if(!group.value || already.has(group.value))return;
+    save({id:group.value,estimate:estimate.valueAsNumber},Number(priority.value));
+    closeDialog();
   };
-  show();
+  openDialog(current?t('Kursgruppe bearbeiten','Edit course group'):t('Kursgruppe auswählen','Choose a course group'),form);
+}
+
+export function editCustom({entry,entries,save,remove,legacy}) {
+  const data=entry?.custom;
+  const form=el('form','editor-form');
+  const title=el('input');
+  title.name='title';title.required=true;title.maxLength=200;title.value=data?.title || '';title.autofocus=true;
+  title.oninput=()=>title.setCustomValidity('');
+  const estimate=numericInput('estimate',entry?.estimate ?? 0);
+  const credits=numericInput('ects',data?.ects ?? 0,1000);credits.step='any';
+  const pool=el('select');
+  pool.name='pool';
+  for(const key of legacy ? ['shared'] : ['core','context'])pool.add(new Option(poolText(key),key));
+  pool.value=data?.pool || (legacy?'shared':'core');
+  const rank=priorityField(entry?entries.findIndex(e=>e.id===entry.id)+1:entries.length+1,entries.length+(entry?0:1));
+  const top=el('div','field-pair');
+  top.append(field(t('Gebot in Punkten','Bid in points'),estimate),field('ECTS',credits));
+  const setup=el('div','field-pair');
+  setup.append(field(t('Punktekonto','Points account'),pool),field(t('Priorität','Priority'),rank));
+  const meetings=el('div','custom-meetings');
+  const add=button(t('+ Wochentermin','+ Weekly meeting'),'text-button',()=>addMeeting());
+  function addMeeting(meeting) {
+    const row=el('div','meeting-row');
+    const day=el('select');
+    day.name='weekday';
+    for (const d of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'])day.add(new Option(weekday(d),d));
+    day.value=meeting?.day || 'Mon';
+    const start=el('input');start.type='time';start.required=true;start.value=meeting?.start||'';
+    const end=el('input');end.type='time';end.required=true;end.value=meeting?.end||'';
+    const drop=button('×','close-button',()=>row.remove());drop.setAttribute('aria-label',t('Termin entfernen','Remove meeting'));
+    row.append(field(t('Tag','Day'),day),field(t('Beginn','Start'),start),field(t('Ende','End'),end),drop);
+    row.meeting={day,start,end};
+    meetings.append(row);
+  }
+  for(const meet of data?.meetings||[])addMeeting(meet);
+  form.oninput=()=>{for(const node of meetings.children)node.meeting.end.setCustomValidity('');};
+  form.append(field(t('Kurstitel','Course title'),title),top,setup,meetings,add);
+  actions(form,t('Speichern','Save'),entry?removeControl(remove):null);
+  form.onsubmit=event=>{
+    event.preventDefault();
+    title.setCustomValidity(title.value.trim()?'':t('Bitte gib einen Titel ein.','Enter a title.'));
+    if(!title.reportValidity())return;
+    const list=[];
+    for(const node of meetings.children){
+      const {day,start,end}=node.meeting;
+      const clash=list.some(m=>m.day===day.value && m.start<end.value && start.value<m.end);
+      end.setCustomValidity(start.value>=end.value || clash ? t('Prüfe die Reihenfolge und mögliche Überschneidungen.','Check the times and any overlapping meetings.'):'');
+      if(!end.reportValidity())return;
+      list.push({day:day.value,start:start.value,end:end.value});
+    }
+    const id=entry?.id || 'custom-'+crypto.randomUUID();
+    const custom={id,title:title.value.trim(),category:'custom',meetings:list,ects:credits.valueAsNumber,pool:pool.value};
+    save({id,estimate:estimate.valueAsNumber,custom},Number(rank.value));closeDialog();
+  };
+  openDialog(entry?t('Eigenen Termin bearbeiten','Edit custom course'):t('Eigenen Termin eintragen','Add a custom course'),form);
 }

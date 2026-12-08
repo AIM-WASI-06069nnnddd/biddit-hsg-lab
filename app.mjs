@@ -1,146 +1,320 @@
-import { demoCourses, solvePlan } from './engine.mjs';
-import { renderDebrief } from './debrief.mjs';
-import { openCourseEditor, openBudgetEditor } from './editor.mjs';
+import { solvePlan, firstClash } from './engine.mjs';
+import { makeCatalogue, shortTitle } from './catalog.mjs';
+import { analyzeDebrief } from './debrief.mjs';
+import { defaultPlan, loadWorkspace, resolveCourse, storageKey } from './state.mjs';
+import { editBudget, editCatalogueCourse, editCustom, openDialog, closeDialog } from './editor.mjs';
+import { button, categoryText, courseType, dateText, element as el, groupText, number, poolText, setLanguage, slotText, t, termText, weekday } from './ui.mjs';
 
 const $ = id => document.getElementById(id);
-const storeKey = 'biddit.hsg.rehearsal.v1';
-const num = new Intl.NumberFormat('en-US');
-const baseColors = ['#00732c','#27944f','#007c32','#4aa76b','#168542','#63ad7d','#278e48','#478c60'];
-const paths = {
-  plus: 'M12 5v14M5 12h14', edit: 'm14 5 5 5M4 20l4.8-1 11-11a2 2 0 0 0-5-5l-11 11z',
-  book: 'M3 5q5-2 9 1 4-3 9-1v14q-5-2-9 1-4-3-9-1zm9 1v14',
-  device: 'M4 5h16v12H4zM2 20h20', info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm0-11v6m0-10v.1',
-  sliders:'M3 6h6m5 0h7M3 12h11m5 0h2M3 18h3m5 0h10M9 4v4m5 2v4m-8 2v4',close:'m6 6 12 12M18 6 6 18',
-  chev:'m9 5 7 7-7 7', venture:'M14 4q4-2 7-1 1 4-3 9l-5 5-6-6zm-5 6-5 1-2 4 6-1m7 1-1 6 4-2 1-5M6 17l-3 4m10-12a2 2 0 1 0 4 0 2 2 0 0 0-4 0',
-  behavioral:'M3 19h18M5 16v-4m5 4v-7m5 7v-4m5 4V7M4 8l5-4 5 3 6-5',
-  negotiation:'M3 4h13v9H9l-4 4v-4H3zM18 8h3v10h-3v3l-4-3h-4v-2',
-  strategy:'M6 20h13l-1-4h-9zm3-4c2-2 4-4 4-7l-3 3-4-2 4-7 1 2 2-3c4 2 6 5 6 10l-1 4',
-  analytics:'M3 20h18M5 17V9h3v8m3 0V4h3v13m3 0v-6h3v6',
-  storytelling:'M3 5q5-2 9 1 4-3 9-1v14q-5-2-9 1-4-3-9-1zm9 1v14',
-  markets:'m2 8 10-5 10 5H2zm2 12h16M6 10v7m6-7v7m6-7v7',
-  climate:'M5 19C1 9 9 4 21 3c0 12-5 18-14 15m-4 4L16 8', custom:'M4 5h16v15H4zm0 4h16m-11 3h6m-6 4h4'
-};
-function icon(key) {
-  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(paths[key] || paths.custom)+'"/></svg>';
-}
-document.querySelectorAll('[data-icon]').forEach(el=>{el.innerHTML=icon(el.dataset.icon);});
-function el(tag, cls, value) {
-  const node=document.createElement(tag);
-  if(cls) node.className=cls;
-  if(value!==undefined) node.textContent=value;
-  return node;
-}
-const newState=()=>({budget:1000,margin:0,courses:structuredClone(demoCourses.slice(0,7))});
-function load() {
+let catalogue, state, storage, result;
+let saved = true;
+let readied = false;
+let page = location.hash === '#catalog' ? 'catalog' : 'plan';
+
+function persist() {
   try {
-    const stored=localStorage.getItem(storeKey); if(!stored) return newState();
-    const value=JSON.parse(stored);
-    if (!Number.isInteger(value.budget)||value.budget<0||value.budget>1000000||!Number.isInteger(value.margin)||value.margin<0||value.margin>60||!Array.isArray(value.courses)||value.courses.length>300) return newState();
-    if(value.courses.some(c=>!c || typeof c.title!=='string' || !c.title.trim() || c.title.length>300||typeof c.category!=='string'||c.estimate>1000000||!Array.isArray(c.meetings)||c.meetings.length>100 || c.margin!=null)) return newState();
-    solvePlan(value.courses,value);
-    return value;
-  } catch { return newState(); }
+    if (!storage) throw new Error();
+    storage.setItem(storageKey,JSON.stringify(state));
+    saved=true;
+  } catch { saved=false; }
+  $('save-state').textContent = saved ? t('Auf diesem Gerät gespeichert','Saved on this device') : t('Nur in dieser Sitzung','This session only');
 }
-let state=load();
-function save() {
-  try { localStorage.setItem(storeKey,JSON.stringify(state)); }
-  catch { $('save-state').lastElementChild.textContent='Session only'; }
-}
+function plan() { return state.plans[state.term]; }
+function courses() { return plan().entries.map(entry=>resolveCourse(entry,catalogue)); }
+function settings() { return {budgets:plan().budgets, margin:plan().margin}; }
 function announce(message) { $('announcement').textContent=message; }
-const courseTints={
-  venture:['#dfefe4','#176539'],behavioral:['#eae5fa','#574191'],negotiation:['#efe6f7','#714888'],
-  strategy:['#e2eee3','#386842'],analytics:['#e5e6f7','#514c89'],storytelling:['#f0e9fa','#6a5283'],markets:['#dceee3','#2c6543'],climate:['#e5ecd2','#586a31']
-};
-function promote(id, distance) {
-  const from=state.courses.findIndex(c=>c.id===id); if(from<0)return;
-  const to=Math.max(0,Math.min(state.courses.length-1,distance===undefined?0:from+distance));
-  const [course]=state.courses.splice(from,1);state.courses.splice(to,0,course);
-  render(true);announce(course.title+' is now priority '+(to+1)+'.');
-  if(distance!==undefined) focusCourse(id);
+function currentListings() { return catalogue.terms[state.term==='old'?'FS27':state.term]; }
+
+function showPage(which, focus=false) {
+  page=which;
+  $('plan-screen').hidden=page!=='plan';
+  $('catalog-screen').hidden=page!=='catalog';
+  for(const target of ['plan','catalog']) {
+    const link=$('nav-'+target);
+    if(target===page)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
+  }
+  if(page==='catalog')renderCatalogue();
+  if(focus)(page==='catalog'?$('search'):$('nav-plan')).focus({preventScroll:true});
 }
-function focusCourse(id) {
-  const row=Array.from($('course-list').querySelectorAll('button')).find(b=>b.dataset.course===id);
-  (row||$('add')).focus({preventScroll:true});
+function navigate(which) {
+  history.replaceState(null,'','#'+which);
+  showPage(which,true);
 }
-function editor(course=null) {
-  openCourseEditor({course,courses:state.courses,onSave:newCourse=>{
-    const index=state.courses.findIndex(c=>c.id===newCourse.id);
-    if(index===-1)state.courses.push(newCourse);else state.courses[index]=newCourse;
-    render(true);announce(newCourse.title+' saved.');focusCourse(newCourse.id);
-  },onRemove:id=>{
-    state.courses=state.courses.filter(c=>c.id!==id);render(true);announce('Course removed from your shortlist.');$('add').focus({preventScroll:true});
-  },onMove:promote});
+function writeEntry(entry, priority, replacedId) {
+  const p=plan();
+  const remaining=p.entries.filter(e=>e.id!==replacedId && e.id!==entry.id);
+  remaining.splice(Math.min(remaining.length,Math.max(0,priority-1)),0,entry);
+  p.entries=remaining;
+  changed(t('Kurs im Plan gespeichert.','Course saved to your plan.'));
 }
-function renderList(result) {
-  const list=$('course-list');
+function changed(message) {
+  plan().example=false;
+  persist(); render(); announce(message);
+}
+function deleteEntry(id) {
+  plan().entries=plan().entries.filter(e=>e.id!==id);
+  changed(t('Kurs aus dem Plan entfernt.','Course removed.'));
+}
+function openCustom(entry=null) {
+  editCustom({entry,entries:plan().entries,legacy:state.term==='old',save:(next,rank)=>writeEntry(next,rank,entry?.id),remove:()=>deleteEntry(entry.id)});
+}
+function openCourse(listing, current=null, initialId=null) {
+  editCatalogueCourse({listing,initialId:initialId || current?.id,current,entries:plan().entries,
+    save:(next,rank)=>writeEntry(next,rank,current?.id),remove:()=>deleteEntry(current.id)});
+}
+function openRow(course) {
+  const entry=plan().entries.find(e=>e.id===course.id);
+  if(entry.custom) {openCustom(entry);return;}
+  openCourse(currentListings().find(group=>group.family===course.family),entry);
+}
+function fitReplacement(course) {
+  const listing=currentListings().find(group=>group.family===course.family);
+  if (!listing || listing.sections.length<2) return null;
+  const used=new Set(plan().entries.map(e=>e.id));
+  const currentCourses=courses();
+  const selectedIds=result.selected.map(c=>c.id);
+  for (const other of listing.sections) {
+    if(used.has(other.id))continue;
+    const proposed=currentCourses.map(c=>c.id===course.id?{...other,estimate:course.estimate}:c);
+    const accepted=new Set(solvePlan(proposed,settings()).selected.map(c=>c.id));
+    if(accepted.has(other.id)&&selectedIds.every(id=>accepted.has(id)))return other;
+  }
+  return null;
+}
+function changeGroup(course, other) {
+  const rank=plan().entries.findIndex(entry=>entry.id===course.id)+1;
+  writeEntry({id:other.id,estimate:course.estimate},rank,course.id);
+  announce(shortTitle(other)+' · '+groupText(other)+' · '+t('passt in den Plan.','fits your plan.'));
+}
+function renderList() {
+  const entries=courses();
   const outcomes=new Map([...result.selected,...result.skipped].map(c=>[c.id,c]));
-  if(!state.courses.length){list.replaceChildren(el('p','empty-list','Add your first course to build a bidding round.'));return;}
-  list.replaceChildren(...state.courses.map((c,i)=>{
-    const out=outcomes.get(c.id);const row=el('button','course-row');row.type='button';row.dataset.course=c.id;
-    row.setAttribute('aria-label','Edit priority '+(i+1)+', '+c.title+', '+out.bid+' points, '+(out.reason==='conflict'?'time clash':out.reason==='budget'?'over budget':'in plan'));
-    const badge=el('span','course-icon');const palette=Object.hasOwn(courseTints,c.id)?courseTints[c.id]:['#e3e9de','#4b684e'];
-    badge.style.setProperty('--chip-bg',palette[0]);badge.style.setProperty('--chip-ink',palette[1]);badge.innerHTML=icon(Object.hasOwn(courseTints,c.id)?c.id:'custom');
-    const details=el('span','course-detail');details.append(el('span','course-name',c.title));
-    const first=c.meetings[0], when=first?first.day+' '+first.start+(c.meetings.length>1?' +'+(c.meetings.length-1):''):'Time to be confirmed';
-    const meta=el('span','course-meta');meta.append(el('span','',when),el('span','dot','·'),el('span','',c.ects+' ECTS'));details.append(meta);
-    const bid=el('span','course-bid',num.format(out.bid)+' pts');bid.append(el('small',out.reason?'warn':'',out.reason==='conflict'?'Time clash':out.reason==='budget'?'Over budget':'In plan'));
-    const chevron=el('span','chev');chevron.innerHTML=icon('chev');
-    row.append(el('span','rank',String(i+1).padStart(2,'0')),badge,details,bid,chevron);row.addEventListener('click',()=>editor(c));return row;
+  if (!entries.length) {
+    $('course-list').replaceChildren(el('p','empty',t('Dein Plan ist leer. Wähle im Kursverzeichnis deine erste Gruppe.','Your plan is empty. Choose your first group from the catalogue.')));
+    return;
+  }
+  const list=entries.map((c,i)=>{
+    const outcome=outcomes.get(c.id);
+    const row=el('article','course-row'+(outcome.reason?' needs-attention':''));
+    const edit=button('','row-button',()=>openRow(c));
+    edit.id='edit-'+c.id;
+    const details=el('span','row-title');
+    details.append(el('strong','',shortTitle(c)));
+    const meta=[courseType(c)];
+    if(c.group)meta.push(groupText(c));
+    meta.push(slotText(c.meetings));
+    details.append(el('span','meta',meta.join(' · ')));
+    const right=el('span','bid');
+    right.append(el('strong','',number(outcome.bid)),el('small','',t('Punkte','points')));
+    edit.append(el('span','rank',String(i+1).padStart(2,'0')),details,right);
+    edit.setAttribute('aria-label',t('Kurs bearbeiten: ','Edit course: ')+c.title);
+    row.append(edit);
+    if(outcome.reason) {
+      const no=el('div','issue');
+      const message=el('span');
+      if(outcome.reason==='conflict') {
+        const clashing=outcomes.get(outcome.conflictIds[0]);
+        const meet=firstClash(c,clashing);
+        const when=meet ? ((meet.date ? dateText(meet.date) : weekday(meet.day)) + ', ' + meet.start) : '';
+        message.textContent=t('Zeitgleich mit ','Overlaps with ')+shortTitle(clashing)+(when?' · '+when:'');
+      } else if(outcome.reason==='alternative') {
+        const other=outcomes.get(outcome.alternativeId);
+        message.textContent=t('Andere Gruppe hat Vorrang: ','Higher-priority group: ')+groupText(other)+'.';
+      } else { message.textContent=t('Dir fehlen ','You need ')+number(outcome.shortfall)+t(' Punkte für diesen Kurs.',' more points for this course.'); }
+      no.append(message);
+      if(outcome.reason==='conflict') {
+        const other=fitReplacement(c);
+        if(other)no.append(button(t('Zu Gruppe '+other.group+' wechseln','Switch to group '+other.group),'inline-action',()=>changeGroup(c,other)));
+      }
+      row.append(no);
+    }
+    return row;
+  });
+  $('course-list').replaceChildren(...list);
+}
+
+function renderWallets() {
+  let pools=[...new Set(courses().map(c=>c.pool || 'core'))];
+  if(!pools.length)pools=[state.term==='old'?'shared':'core'];
+  $('wallets').replaceChildren(...pools.map(pool=>{
+    const block=el('div','wallet');
+    const budget=plan().budgets[pool];
+    const free=result.remainingByPool[pool];
+    const head=el('div','wallet-head');
+    const edit=button(t('Ändern','Edit'),'inline-action',()=>editBudget(pool,budget,v=>{
+      plan().budgets[pool]=v;changed(t('Budget gespeichert.','Budget saved.'));
+    }));
+    edit.id='budget-'+pool;edit.setAttribute('aria-label',t('Budget ändern: ','Change budget: ')+poolText(pool));
+    head.append(el('strong','',poolText(pool)),edit);
+    const bar=el('div','balance-bar'),used=el('i');
+    used.style.width=(budget?100*(budget-free)/budget:0)+'%';bar.append(used);
+    block.append(head,el('p','balance',number(budget-free)+' / '+number(budget)+t(' Punkte verplant',' points planned')),bar,
+      el('p','small-muted',number(free)+t(' Punkte übrig',' points left')));
+    return block;
   }));
 }
-function renderWallet(result) {
-  $('spent').textContent=num.format(result.spent);$('budget').textContent=num.format(result.budget);
-  $('reserve').textContent=num.format(result.remaining)+' pts free';$('in-plan').textContent=result.selected.length+' / '+state.courses.length;$('credits').textContent=num.format(result.ects);
-  $('allocation-bar').replaceChildren(...result.selected.filter(c=>c.bid>0).map((c,i)=>{
-    const n=el('i');n.style.width=(100*c.bid/result.budget)+'%';n.style.background=baseColors[i%baseColors.length];n.title=c.title+' · '+c.bid+' pts';return n;
+function renderResult() {
+  $('fit').textContent=result.selected.length+' / '+plan().entries.length;
+  $('fit-label').textContent=t('Kursgruppen passen','course groups fit');
+  const ects=number(result.ects);
+  let note=t('Passt zeitlich und ins Budget.','Fits your budget and timetable.');
+  if(!plan().entries.length)note=t('Dein Ergebnis erscheint, sobald du einen Kurs hinzufügst.','Add a course to see your result.');
+  else if(result.skipped.length)note=t('Die Gründe stehen direkt bei den betroffenen Kursen.','See the affected courses for the reasons.');
+  $('outcome').textContent=plan().entries.length?t(ects+' ECTS im Plan. ',ects+' planned ECTS. ')+note:note;
+  renderWallets();
+  $('margin').value=plan().margin;
+  $('margin-value').value='+'+plan().margin+' %';
+  $('margin').style.setProperty('--fill',(plan().margin/60*100)+'%');
+  if($('what-if').open)renderScenarios();
+}
+function renderScenarios() {
+  const area=$('stress-test');
+  if (!plan().entries.length) {area.replaceChildren();return;}
+  const analysis=analyzeDebrief(courses(),settings());
+  const strip=el('div','comparisons');
+  for(const {increase,result:scenario} of analysis.scenarios) {
+    const cell=el('div');
+    cell.append(el('span','',increase===0?t('Jetzt','Now'):'+'+(plan().margin+increase)+' %'),el('b','',scenario.selected.length+' / '+plan().entries.length));
+    strip.append(cell);
+  }
+  const nodes=[strip];
+  if(analysis.firstDrop) {
+    const lost=analysis.firstDrop.lost.map(shortTitle).join(', ');
+    nodes.push(el('p','explain',t('Ab +'+(analysis.firstDrop.increase+plan().margin)+' % fällt aus deinem aktuellen Plan: ','At +'+(analysis.firstDrop.increase+plan().margin)+'%, your current plan loses: ')+lost+'.'));
+  }
+  if(analysis.alternatives.length) {
+    const alt=el('div','backup');
+    const label=el('label','field'),select=el('select');
+    select.id='backup-course';label.append(el('span','',t('Einen anderen Kurs vorziehen','Give another course first priority')),select);
+    for(const {course} of analysis.alternatives)select.add(new Option(shortTitle(course)+(course.group?' · '+groupText(course):''),course.id));
+    const preview=el('p','small-muted');
+    const update=()=>{
+      const option=analysis.alternatives[select.selectedIndex];
+      preview.textContent=option.lost.length ? t('Dafür entfällt: ','Would replace: ')+option.lost.map(shortTitle).join(', ')+'.' : t('Alle bisher passenden Gruppen bleiben im Plan.','All previously possible groups still fit.');
+    };
+    select.onchange=update;update();
+    alt.append(label,preview,button(t('An erste Stelle setzen','Make first priority'),'secondary',()=>{
+      const entry=plan().entries.find(e=>e.id===select.value);
+      if(entry)writeEntry(entry,1,entry.id);
+    }));nodes.push(alt);
+  }
+  area.replaceChildren(...nodes);
+}
+function renderCatalogue() {
+  const listings=currentListings();
+  const term=state.term==='old'?'FS27':state.term;
+  const needle=$('search').value.toLowerCase().trim();
+  const category=$('category').value;
+  const filtered=listings.filter(g=>(category==='all'||g.category===category) &&
+    (!needle||[g.title,g.family,categoryText(g.category),...g.sections.flatMap(c=>[c.code,c.title])].some(s=>s.toLowerCase().includes(needle))));
+  const sections=listings.reduce((n,g)=>n+g.sections.length,0);
+  $('catalog-description').textContent=t(sections+' Lehrveranstaltungen inklusive Gruppen im '+termText(term)+'. Wähle einen Titel, um die Gruppen und Termine zu sehen.',sections+' class listings including groups in '+termText(term)+'. Choose a title to see the groups and dates.');
+  $('found').textContent=filtered.length+' / '+listings.length+t(' Kurstitel',' course titles');
+  $('catalog-list').replaceChildren(...filtered.map(g=>{
+    const already=g.sections.filter(c=>plan().entries.some(e=>e.id===c.id));
+    const allAdded=already.length===g.sections.length;
+    const row=button('','catalog-row',()=>{
+      if(state.term==='old'){changeTerm('FS27');}
+      if(allAdded)openRow(already[0]); else openCourse(g);
+    });
+    row.id='catalog-'+g.family;
+    const info=el('span','catalog-name');
+    info.append(el('strong','',g.title),el('span','meta',categoryText(g.category)+' · '+g.family));
+    const label=g.sections.length>1?number(g.sections.length)+t(' Gruppen',' groups'):t('Einzelveranstaltung','Single group');
+    row.append(info,el('span','group-count',label),el('span','catalog-act',allAdded?t('Im Plan','In plan'):t('Auswählen','Choose')));
+    return row;
   }));
+  if(!filtered.length)$('catalog-list').append(el('p','empty',t('Kein Treffer. Suche nach einem anderen Titel oder einer Kursnummer.','No matches. Try a different title or course code.')));
 }
-function renderCurve() {
-  const base=solvePlan(state.courses,{budget:state.budget,margin:0}).selected;
-  const ids=new Set(base.map(c=>c.id));
-  const counts=Array.from({length:61},(_,i)=>solvePlan(state.courses,{budget:state.budget,margin:i}).selected.filter(c=>ids.has(c.id)).length);
-  const max=Math.max(1,base.length);
-  const x=i=>32+i/60*405, y=n=>140-n/max*106;
-  let path='M '+x(0)+' '+y(counts[0]);
-  for(let i=1;i<counts.length;i++){if(counts[i]!==counts[i-1])path+=' H '+x(i)+' V '+y(counts[i]);}
-  path+=' H '+x(60);
-  const cx=x(state.margin),cy=y(counts[state.margin]);
-  const ticks=[...new Set([max,Math.round(max/2),0])].map(n=>'<line class="grid" x1="32" x2="437" y1="'+y(n)+'" y2="'+y(n)+'"/><text class="axis" x="17" y="'+(y(n)+4)+'" text-anchor="end">'+n+'</text>').join('');
-  const xticks=[0,15,30,45,60].map(i=>'<line class="grid" x1="'+x(i)+'" x2="'+x(i)+'" y1="28" y2="140"/><text class="axis" x="'+x(i)+'" y="162" text-anchor="middle">'+i+'%</text>').join('');
-  const anchor=state.margin>38?'end':'start',tx=state.margin>38?cx-10:cx+10;
-  const svg='<svg class="curve-hit" role="img" aria-label="'+counts[state.margin]+' of '+base.length+' baseline courses retained at a '+state.margin+' percent increase" viewBox="0 0 458 171" preserveAspectRatio="none"><defs><linearGradient id="curve-fill" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#a58ced" stop-opacity=".23"/><stop offset="1" stop-color="#6E56CF" stop-opacity=".02"/></linearGradient></defs>'+ticks+xticks+'<path d="'+path+' V 140 H 32 Z" fill="url(#curve-fill)"/><path d="'+path+'" fill="none" stroke="#C4B5FD" stroke-width="3" stroke-linejoin="round"/><line x1="'+cx+'" x2="'+cx+'" y1="'+cy+'" y2="140" stroke="#b5a6f0" stroke-width="1" stroke-dasharray="4 5"/><circle cx="'+cx+'" cy="'+cy+'" r="5.5" stroke="#211b34" stroke-width="2" fill="#e5d8ff"/><text class="tip-label" x="'+tx+'" y="'+(cy-11)+'" text-anchor="'+anchor+'">'+counts[state.margin]+' '+(counts[state.margin]===1?'course':'courses')+'</text></svg>';
-  $('curve').innerHTML=svg;
+function configureLanguage() {
+  setLanguage(state.lang);
+  document.documentElement.lang=state.lang;
+  document.title='Biddit Pro × AI in Management | '+t('Assessment-Kursplan','Assessment course planner');
+  document.querySelectorAll('[data-de][data-en]').forEach(node=>{node.textContent=node.dataset[state.lang];});
+  for(const lang of ['de','en'])$(lang).setAttribute('aria-pressed',String(state.lang===lang));
+  $('search').placeholder=t('Titel oder Kursnummer','Title or course number');
+  const filter=$('category').value || 'all';
+  $('category').replaceChildren(...['all','core','skills','seminar','language','accounting','computing'].map(key=>new Option(categoryText(key),key)));
+  $('category').value=filter;
+  $('term').replaceChildren(...Object.keys(state.plans).map(term=>new Option(termText(term),term)));
+  $('term').value=state.term;
 }
-function render(persist=false) {
-  const result=solvePlan(state.courses,state);
-  const onlyExamples=state.courses.length && state.courses.every(c=>demoCourses.some(sample=>sample.id===c.id && sample.title===c.title));
-  $('round-kind').textContent=onlyExamples?'Fictional sample courses':'Practice round';
-  renderList(result);renderWallet(result);renderCurve();
-  $('margin').value=state.margin;$('margin').style.setProperty('--fill',state.margin/60*100+'%');$('margin-value').value='+'+state.margin+'%';
-  renderDebrief($('stress-test'),state.courses,{budget:state.budget,margin:state.margin},id=>promote(id));
-  if(persist)save();
+function render() {
+  if(!readied)return;
+  const p=plan();
+  result=solvePlan(courses(),settings());
+  $('plan-count').textContent=p.entries.length;
+  $('catalog-count').textContent=currentListings().reduce((n,g)=>n+g.sections.length,0);
+  $('plan-help').textContent=p.example
+    ? t('Beispielplan mit echten HSG-Terminen und angenommenen Geboten. Klicke auf einen Kurs, um dein Gebot zu ändern.','Sample plan with real HSG dates and example bids. Select a course to change your bid.')
+    : t('Die Reihenfolge zählt. Klicke auf eine Gruppe, um ihr Gebot oder ihre Priorität zu ändern.','Priority matters. Choose a group to change its bid or rank.');
+  renderList();renderResult();showPage(page);
 }
-$('add').onclick=()=>editor();
-$('edit-budget').onclick=()=>openBudgetEditor(state.budget,value=>{state.budget=value;render(true);announce('Budget set to '+value+' points.');});
-$('margin').addEventListener('input',e=>{state.margin=Number(e.target.value);render(true);});
-$('margin').addEventListener('change',()=>announce($('in-plan').textContent+' courses fit at a '+state.margin+' percent increase.'));
-$('curve').addEventListener('click',event=>{
-  const box=$('curve').querySelector('svg').getBoundingClientRect();
-  state.margin=Math.min(60,Math.max(0,Math.round((((event.clientX-box.left)/box.width*458)-32)/405*60)));render(true);
-  announce('Bid increase set to '+state.margin+' percent.');
-});
-const info=$('info-dialog');
-function openInfo(title,html){
-  $('info-title').textContent=title;$('info-content').innerHTML=html;info.showModal();$('info-close').focus();
+function changeTerm(term) {
+  state.term=term;
+  $('term').value=term;$('search').value='';$('category').value='all';
+  $('what-if').open=plan().margin>0;
+  persist();render();
 }
-$('info-close').onclick=()=>info.close();info.addEventListener('click',ev=>{if(ev.target===info){const b=info.getBoundingClientRect();if(ev.clientX<b.left||ev.clientX>b.right||ev.clientY<b.top||ev.clientY>b.bottom)info.close();}});
-const sources='<ul><li><a href="https://www.unisg.ch/en/studying/studying-at-hsg/course-choice-and-exams/" target="_blank" rel="noopener">HSG course choice, exams and the official SHSG Biddit app</a></li><li><a href="https://www.unisg.ch/fileadmin/user_upload/HSG_ROOT/_Kernauftritt_HSG/Studium/Austauschprogramme/Incoming_Gaststudierende/MB_Bidding_Guest_Bachelor_Master_ab_Jan2026_E.pdf" target="_blank" rel="noopener">HSG bidding fact sheet for visiting students</a></li><li><a href="https://www.reddit.com/r/UniSG/comments/1ipzlp9/" target="_blank" rel="noopener">Student discussion about competition for exchange courses</a></li></ul>';
-$('guide').onclick=()=>openInfo('Field guide','<ol><li><strong>Set your point wallet.</strong> The sample starts with 1,000 points, the HSG guest-student allocation. Enter the balance for your own round.</li><li><strong>Rank your courses.</strong> Open a course to change its estimate, weekly meetings or priority. Add your own courses from Compass.</li><li><strong>Rehearse the round.</strong> Raise demand to increase every estimate. The model reserves points in priority order and skips any course that conflicts or exceeds the balance.</li><li><strong>Try a Plan B.</strong> Preview the trade-off before moving a skipped course to first priority.</li></ol><p>The times, credits and bids in the sample are fictional. Your changes are stored in this browser. Actual course bids are submitted in Compass.</p>');
-$('chart-help').onclick=()=>openInfo('Reading course retention','<p>The curve counts how many of the courses that fit at a 0% increase still fit when all bid estimates rise together. A step down marks a change in your original plan.</p><p>Click the chart or use the Demand shift slider to inspect a scenario. The model uses your own estimates and weekly times. It does not predict seats or lottery outcomes.</p>');
-$('sources').onclick=()=>openInfo('Sources & model','<p>This independent hackathon project explores a question raised by incoming HSG students: how far can a limited bidding budget stretch when demand changes?</p><p>For each scenario, Biddit rounds each increased estimate up to a whole point and reserves that bid if the course fits. The wallet shows planned bids. Actual allocation, tie-breaking, refunds and prices are determined in Compass.</p>'+sources);
-$('reset').onclick=()=>{openInfo('Restore the sample plan?','<p>This replaces your course list, point wallet and demand shift on this device with the fictional example round.</p><div class="dialog-actions"><button class="guide-btn" id="cancel-reset">Keep my plan</button><button class="primary" id="confirm-reset">Restore sample</button></div>');$('cancel-reset').onclick=()=>info.close();$('confirm-reset').onclick=()=>{state=newState();render(true);info.close();announce('Sample plan restored.');};};
-const navWork=document.querySelector('.nav-work'),navStress=document.querySelector('.nav-stress');
-function setNav(stress){navWork.classList.toggle('current',!stress);navStress.classList.toggle('current',stress);}
-new IntersectionObserver(entries=>{for(const entry of entries)if(entry.target===$('stress-test')) setNav(entry.isIntersecting&&entry.boundingClientRect.top<innerHeight*.7);},{threshold:[0,.2,.6,1]}).observe($('stress-test'));
-navWork.onclick=()=>setNav(false);navStress.onclick=()=>setNav(true);
-render();save();
+function guide() {
+  const list=el('ol','guide-steps');
+  for(const [name,copy] of [
+    [t('Kurse wählen','Choose courses'),t('Wähle ein Semester. Im Kursverzeichnis findest du die englischsprachigen Assessment-Kurse der HSG mit ihren Gruppen und Terminen.','Select a semester. The catalogue lists English-taught HSG Assessment courses with their groups and dates.')],
+    [t('Punkte verteilen','Set your bids'),t('Trage für jede Gruppe ein, wie viele Punkte du setzen möchtest. Passe unter „Punktebudget“ deinen Stand aus Compass an.','Enter the points you want to bid on each group. Under Points budget, set the amount you have in Compass.')],
+    [t('Plan prüfen','Check your plan'),t('Biddit Pro prüft die Kurse von oben nach unten. Bei einem Zeitkonflikt kannst du eine passende Parallelgruppe übernehmen. Deine echten Gebote gibst du in Compass ab.','Biddit Pro checks courses from top to bottom. If dates overlap, you can switch to a group that fits. Submit your actual bids in Compass.')],
+  ]) {const li=el('li');li.append(el('strong','',name),el('p','',copy));list.append(li);}
+  openDialog(t('So funktioniert Biddit Pro','How Biddit Pro works'),list);
+}
+function sources() {
+  const list=el('ul','source-list');
+  const refs=[
+    [t('Offizielles HSG-Kursverzeichnis','Official HSG course catalogue'),'https://courses.unisg.ch/event/event-hierarchy'],
+    [t('Assessment-Curriculum der HSG','HSG Assessment curriculum'),'https://www.unisg.ch/en/studying/programmes/bachelor/assessment-year-in-economics-law-and-international-affairs/curriculum/'],
+    [t('Kurswahl und Prüfungen','Course choice and exams'),'https://www.unisg.ch/en/studying/studying-at-hsg/course-choice-and-exams/'],
+    ['AI in Management Club','https://www.aim-club.ch/'],
+  ];
+  for(const [title,href] of refs){const li=el('li');const link=el('a','',title);link.href=href;link.target='_blank';link.rel='noopener';li.append(link);list.append(li);}
+  openDialog(t('Daten & Berechnung','Data & calculations'),
+    el('p','',t('Quelle ist der HSG-Katalog unter „Courses in English → Assessment“. Der Stand vom 8. Dezember 2026 enthält 175 Einträge im Herbst und 179 im Frühjahr. Die HSG kann Termine ändern.','The source is the HSG catalogue under Courses in English → Assessment. The 8 December 2026 snapshot includes 175 autumn and 179 spring listings. HSG may change dates.')),
+    el('p','',t('Die Prüfung nutzt die einzelnen Veranstaltungstage. Von mehreren Gruppen derselben Veranstaltung passt höchstens eine in den Plan. ECTS desselben Moduls zählen einmal. Bei eigenen Terminen gelten die eingetragenen Zeiten wöchentlich.','Clashes are checked on actual class dates. Only one parallel group of each component can fit. Credits count once per module. Custom meeting times repeat weekly.')),
+    el('p','',t('Das Beispielbudget und die Gebote sind frei gewählte Annahmen. Aufschläge werden pro Gebot auf ganze Punkte aufgerundet. Platzvergabe und Studienregeln richten sich nach Compass. Dein Entwurf bleibt in diesem Browser.','Budgets and bids in the sample are practice values. Each increased bid rounds up to a whole point. Compass handles seat allocation and programme rules. Your draft stays in this browser.')),
+    list,el('p','small-muted',t('Unabhängiges Projekt der Hackathon-Nacht. Das offizielle Biddit der SHSG findest du über die HSG-Seite zur Kurswahl.','Independent hackathon project. HSG’s course-choice page links to the official SHSG Biddit service.')));
+}
+function reset() {
+  const clear=()=>{plan().entries=[];plan().margin=0;changed(t('Plan geleert.','Plan cleared.'));closeDialog();};
+  const actions=el('div','reset-actions');
+  actions.append(button(t('Abbrechen','Cancel'),'secondary',closeDialog),button(t('Plan leeren','Clear plan'),'secondary',clear));
+  if(state.term!=='old')actions.append(button(t('Beispiel laden','Load sample'),'primary',()=>{
+    state.plans[state.term]=defaultPlan(state.term,catalogue);persist();render();closeDialog();
+  }));
+  openDialog(t('Plan zurücksetzen?','Reset this plan?'),el('p','',t('Nur die Auswahl für das angezeigte Semester wird ersetzt.','This replaces the selections for the semester shown.')),actions);
+}
+function attach() {
+  $('nav-plan').onclick=e=>{e.preventDefault();navigate('plan');};
+  $('nav-catalog').onclick=e=>{e.preventDefault();if(state.term==='old')changeTerm('FS27');navigate('catalog');};
+  document.querySelector('.brand').onclick=e=>{e.preventDefault();navigate('plan');};
+  window.addEventListener('hashchange',()=>showPage(location.hash==='#catalog'?'catalog':'plan'));
+  $('term').onchange=e=>changeTerm(e.target.value);
+  for(const lang of ['de','en'])$(lang).onclick=()=>{state.lang=lang;configureLanguage();persist();render();};
+  $('add').onclick=()=>{if(state.term==='old')changeTerm('FS27');$('search').value='';$('category').value='all';navigate('catalog');};
+  $('custom').onclick=()=>openCustom();
+  $('search').oninput=renderCatalogue;$('category').onchange=renderCatalogue;
+  $('guide').onclick=guide;$('sources').onclick=sources;$('reset').onclick=reset;
+  $('margin').oninput=e=>{plan().margin=Number(e.target.value);persist();render();};
+  $('what-if').addEventListener('toggle',()=>{if($('what-if').open)renderScenarios();});
+}
+async function start() {
+  try {
+    const response=await fetch('./assessment-data.json');
+    if(!response.ok)throw Error('Catalogue unavailable');
+    catalogue=makeCatalogue(await response.json());
+    try {storage=window.localStorage;} catch {}
+    state=loadWorkspace(catalogue,storage);
+    readied=true;configureLanguage();persist();attach();$('loading').hidden=true;
+    $('what-if').open=plan().margin>0;
+    render();
+  } catch {
+    $('loading').replaceChildren(el('p','',t('Der Kurskatalog konnte nicht geladen werden.','The catalogue could not be loaded.')),button(t('Erneut laden','Retry'),'secondary',()=>location.reload()));
+  }
+}
+start();
