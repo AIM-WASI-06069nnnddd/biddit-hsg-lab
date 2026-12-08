@@ -4,12 +4,14 @@ import { analyzeDebrief } from './debrief.mjs';
 import { defaultPlan, loadWorkspace, resolveCourse, storageKey } from './state.mjs';
 import { editBudget, editCatalogueCourse, editCustom, openDialog, closeDialog } from './editor.mjs';
 import { button, categoryText, courseType, dateText, element as el, groupText, number, poolText, setLanguage, slotText, t, termText, weekday } from './ui.mjs';
+import { readFriendPlan, makeFriendView } from './friends.mjs';
 
 const $ = id => document.getElementById(id);
 let catalogue, state, storage, result;
 let saved = true;
 let readied = false;
-let page = location.hash === '#catalog' ? 'catalog' : 'plan';
+let page = 'plan';
+let friends;
 
 function persist() {
   try {
@@ -29,16 +31,31 @@ function showPage(which, focus=false) {
   page=which;
   $('plan-screen').hidden=page!=='plan';
   $('catalog-screen').hidden=page!=='catalog';
-  for(const target of ['plan','catalog']) {
+  $('friends-screen').hidden=page!=='friends';
+  for(const target of ['plan','catalog','friends']) {
     const link=$('nav-'+target);
     if(target===page)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
   }
   if(page==='catalog')renderCatalogue();
-  if(focus)(page==='catalog'?$('search'):$('nav-plan')).focus({preventScroll:true});
+  if(page==='friends')friends.render();
+  if(focus)(page==='catalog'?$('search'):$('nav-'+page)).focus({preventScroll:true});
 }
 function navigate(which) {
   history.replaceState(null,'','#'+which);
   showPage(which,true);
+}
+function openHash() {
+  const hash=location.hash;
+  if(hash.startsWith('#friends=')) {
+    const friend=readFriendPlan(location.href,catalogue);
+    if(friend) {
+      friends.set(friend);
+      if(state.term!==friend.term)changeTerm(friend.term);
+    }
+    showPage('friends');
+  } else {
+    showPage(hash==='#catalog'?'catalog':hash==='#friends'?'friends':'plan');
+  }
 }
 function writeEntry(entry, priority, replacedId) {
   const p=plan();
@@ -292,8 +309,9 @@ function reset() {
 function attach() {
   $('nav-plan').onclick=e=>{e.preventDefault();navigate('plan');};
   $('nav-catalog').onclick=e=>{e.preventDefault();if(state.term==='old')changeTerm('FS27');navigate('catalog');};
+  $('nav-friends').onclick=e=>{e.preventDefault();navigate('friends');};
   document.querySelector('.brand').onclick=e=>{e.preventDefault();navigate('plan');};
-  window.addEventListener('hashchange',()=>showPage(location.hash==='#catalog'?'catalog':'plan'));
+  window.addEventListener('hashchange',openHash);
   $('term').onchange=e=>changeTerm(e.target.value);
   for(const lang of ['de','en'])$(lang).onclick=()=>{state.lang=lang;configureLanguage();persist();render();};
   $('add').onclick=()=>{if(state.term==='old')changeTerm('FS27');$('search').value='';$('category').value='all';navigate('catalog');};
@@ -310,9 +328,10 @@ async function start() {
     catalogue=makeCatalogue(await response.json());
     try {storage=window.localStorage;} catch {}
     state=loadWorkspace(catalogue,storage);
+    friends=makeFriendView({catalogue,getTerm:()=>state.term,getCourses:courses,changeTerm});
     readied=true;configureLanguage();persist();attach();$('loading').hidden=true;
     $('what-if').open=plan().margin>0;
-    render();
+    openHash();render();
   } catch {
     $('loading').replaceChildren(el('p','',t('Der Kurskatalog konnte nicht geladen werden.','The catalogue could not be loaded.')),button(t('Erneut laden','Retry'),'secondary',()=>location.reload()));
   }

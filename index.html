@@ -35,7 +35,7 @@
       <label class="term-label"><span>Semester</span><select id="term"></select></label>
     </section>
     <div class="navigation" id="workspace">
-      <nav aria-label="Planner"><a id="nav-plan" href="#plan"><span data-de="Mein Plan" data-en="My plan">Mein Plan</span> <span id="plan-count" class="count"></span></a><a id="nav-catalog" href="#catalog"><span data-de="Kursverzeichnis" data-en="Course catalogue">Kursverzeichnis</span> <span id="catalog-count" class="count"></span></a></nav>
+      <nav aria-label="Planner"><a id="nav-plan" href="#plan"><span data-de="Mein Plan" data-en="My plan">Mein Plan</span> <span id="plan-count" class="count"></span></a><a id="nav-catalog" href="#catalog"><span data-de="Kursverzeichnis" data-en="Course catalogue">Kursverzeichnis</span> <span id="catalog-count" class="count"></span></a><a id="nav-friends" href="#friends" data-de="Freunde" data-en="Friends">Freunde</a></nav>
       <span class="save-status" id="save-state"></span>
     </div>
     <div id="loading" role="status">Kursverzeichnis wird geladen …</div>
@@ -76,6 +76,11 @@
       </div>
       <p class="catalog-result-count" id="found" aria-live="polite"></p>
       <div id="catalog-list"></div>
+    </section>
+    <section id="friends-screen" hidden aria-labelledby="friends-title">
+      <div class="area-head"><div><h2 id="friends-title" data-de="Kurse mit Freunden vergleichen" data-en="Compare courses with friends">Kurse mit Freunden vergleichen</h2><p data-de="Teile deine Auswahl und sieh, welche Kurse und Gruppen ihr gemeinsam habt." data-en="Share your choices and see which courses and groups you have in common.">Teile deine Auswahl und sieh, welche Kurse und Gruppen ihr gemeinsam habt.</p></div></div>
+      <div id="friend-tools" class="friend-grid"></div>
+      <div id="friend-result" class="friend-result"></div>
     </section>
   </main>
   <footer>
