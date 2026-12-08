@@ -1,6 +1,18 @@
-# Biddit
+# Biddit+
 
-Rehearse an HSG course-bidding round before entering your bids in Compass. Rank the courses you care about, set a points budget and move the demand slider to see which courses still fit. The stress test explains timetable clashes and budget pressure.
+A hackathon concept for two new tabs in a Biddit-style course planner:
+
+- **Bid Coach** rehearses an HSG course-bidding round before you enter bids in Compass. Rank the courses you care about, set a points budget and move the demand slider to see which courses still fit. The stress test explains timetable clashes and budget pressure, and each course shows whether its model bid is below, within or above its (sample) past prices.
+- **Friends** lets you share your plan as a link and see which courses your friends picked, so you can take classes together. The plan is stored inside the link, so no server or login is needed; bids are only shared if you opt in.
+
+The left sidebar is a filterable sample course catalog (subject, ECTS, language, free day, search). **Course Details** shows a course's meetings, past prices and which friends picked it.
+
+## Files
+
+- `engine.mjs`, `debrief.mjs`, `editor.mjs`: bidding model, stress test and course editor
+- `catalog.mjs`: fictional course catalog with sample past prices
+- `friends.mjs`: share-link encoding and friends storage
+- `app.mjs`: page logic; `shell.css`: Biddit-style layout
 
 ## Run locally
 
